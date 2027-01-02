@@ -10,7 +10,6 @@ import type { DesignerQuoteReview } from '../../src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts } from '../../src/runtime';
 import '../../src/style.css';
 import '../../src/theme.css';
-import '../../src/polish.css';
 import '../../src/review.css';
 
 interface DeferredCommit {

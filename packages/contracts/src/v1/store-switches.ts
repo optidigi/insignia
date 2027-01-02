@@ -1,5 +1,13 @@
+/** What the plan policy calls each thing that a setup can need from its plan. */
+export const PLAN_RULES = {
+  base: 'm5.configure',
+  required: 'm5.required',
+  logoLater: 'm5.logo-later',
+  options: 'm5.production-options',
+  pricing: 'm5.pricing',
+} as const;
 /** What the dashboard can give or take, on top of the plan (specification §6.6). A name here is the plan policy's. */
-export const SWITCHABLE_FEATURES = ['m5.logo-later', 'm5.copy-setup', 'm5.production-tools'] as const;
+export const SWITCHABLE_FEATURES = [PLAN_RULES.logoLater, 'm5.copy-setup', 'm5.production-tools'] as const;
 export type SwitchableFeature = (typeof SWITCHABLE_FEATURES)[number];
 /**
  * Who gets a feature. Each one is on top of the stores whose plan has it. A number from 1 to 99 is a share: that

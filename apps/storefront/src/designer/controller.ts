@@ -371,7 +371,7 @@ export async function mountLiveDesigner(input: {
     observed: CartObservation,
     signal?: AbortSignal,
   ) {
-    const group = await live.designOf(line, observed, signal);
+    const group = live.designOf(line, observed);
     return group === null ? reloadPage(signal) : group;
   }
   function reloadPage(signal?: AbortSignal) {
@@ -388,7 +388,7 @@ export async function mountLiveDesigner(input: {
     if (!group) {
       if (!cart.customized.length) return reloadPage(signal);
       const asked = cart.customized.filter(({ properties }) => !input.line || properties[LINE] === input.line);
-      const gone = asked.every(({ key }) => items?.find((item) => item.key === key)?.state === 'gone');
+      const gone = asked.every(({ key }) => items.find((item) => item.key === key)?.state === 'gone');
       throw designerRefusal(gone ? 'ITEM_GONE' : 'OTHER_SESSION');
     }
     if (input.line) lineDesign = desiredGroupKey(group, false, false);

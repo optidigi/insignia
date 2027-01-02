@@ -1,5 +1,4 @@
 import {
-  type BuyerCartCapacity,
   currencyExponent,
   type MerchantCustomerWordingView,
   parseBuyerResponse,
@@ -8,7 +7,6 @@ import {
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import { type BuyerConfigContext, type BuyerResponse, buyerRequestOptions, fetchBuyerConfig } from './buyer-request.ts';
 import {
-  adoptTabSession,
   type BuyerSessionGrant,
   type BuyerSessionStorage,
   forgetBuyerSession,
@@ -68,7 +66,6 @@ export type BuyerConfig = {
   shopCurrency?: string;
   title?: string;
   decorationPrices?: { placementId: string; methodId: string; stepId: string; minor: string }[];
-  cartCapacity?: BuyerCartCapacity;
   geometry: GeometryV1;
   imageUrls: Record<string, string>;
   ready: boolean;
@@ -294,7 +291,7 @@ export function createBuyerApi({
     }
     session ??= shared?.get(sessionMount);
     session ??= withBuyerSessionLock(proxyBase, async () => {
-      const created = readBuyerSession(storage, proxyBase) ?? adoptTabSession(storage, proxyBase);
+      const created = readBuyerSession(storage, proxyBase);
       if (created) return created;
       const value = await request<Session>(`${proxyBase}/v1/sessions?productId=${productId}`, {});
       if (usable(value)) writeBuyerSession(storage, proxyBase, value);
@@ -404,11 +401,8 @@ export function createBuyerApi({
 }
 export function cartJournal(storage: Pick<Storage, 'getItem' | 'setItem'>, root: string) {
   if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(root)) throw new Error('Invalid cart root');
-  const key = 'insignia-cart-unresolved-v2';
   const intentKey = 'insignia-cart-intent-v1';
   return {
-    readUnresolved: () => storage.getItem(key) === '1',
-    writeUnresolved: (value: boolean) => storage.setItem(key, value ? '1' : '0'),
     readIntent: () => {
       const text = storage.getItem(intentKey);
       if (text && text.length > 1024) throw new Error('Invalid cart recovery state');
@@ -416,8 +410,11 @@ export function cartJournal(storage: Pick<Storage, 'getItem' | 'setItem'>, root:
       parseCartMutationIntent(value);
       return value;
     },
-    writeIntent: (value: CartMutationIntent | null) =>
-      storage.setItem(intentKey, JSON.stringify(parseCartMutationIntent(value))),
+    writeIntent: (value: CartMutationIntent | null) => {
+      storage.setItem(intentKey, JSON.stringify(parseCartMutationIntent(value)));
+      // Shopify versions 47 and 55 also keep a flag. Left at '1', it would block this tab after a rollback.
+      storage.setItem('insignia-cart-unresolved-v2', '0');
+    },
     writeRemoved: (count: number, name?: string) =>
       storage.setItem('insignia-cart-removed-v1', JSON.stringify([count, name])),
   };

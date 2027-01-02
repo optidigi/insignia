@@ -1,3 +1,4 @@
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { type CustomerMessage, customerMessage } from '@insignia/ui-localization/customer';
 import type { ProductConfig } from './config';
 import type { Quantities } from './model';
@@ -8,11 +9,12 @@ const sizeName = /^(sizes?|maat|maten|gr(ö|oe)(ß|ss)en?|tailles?|tallas?|tama�
 
 /** Why the cart can't hold these lines, by the store's options in which the filled fields differ. */
 export function cartLimitCause(
-  { variantMatrix = [], cartCapacity }: Pick<ProductConfig, 'variantMatrix' | 'cartCapacity'>,
+  { variantMatrix = [] }: Pick<ProductConfig, 'variantMatrix'>,
   quantities: Quantities,
+  lines: number = BUYER_CART_CAPACITY.variants,
 ): CustomerMessage {
   const keys = Object.keys(quantities).filter((key) => (quantities[key] ?? 0) > 0);
-  if (keys.length <= cartCapacity.variants) return customerMessage('customer:quantities.cartFull');
+  if (keys.length <= lines) return customerMessage('customer:quantities.cartFull');
   const filled = variantMatrix
     .filter(({ rowId, columnId }) => keys.includes(`${rowId}:${columnId}`))
     .map(({ options = [] }) => options);

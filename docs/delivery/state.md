@@ -65,21 +65,21 @@ Outside the code: choose "Make fully visible" for the listing (until then only i
 
 `Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and settings. Record the identities of every manual production change here.
 
-**Production**, `app.insigniacustomizer.com`, host alias `prod`, Compose project `insignia-prod` ([layout](../../deployment/m5-runtime/README.md#live-layout)). All images follow `:stable` at `cddf4ee66c7a345b562ecfc6ea9ca6687d45bdcc`, tree `e332d45bca2e8a0b943838cb765c25999cd32d73`, released on 1 January 2027 ([tracker](https://github.com/optidigi/infra/commit/961cff21), [release run](https://github.com/optidigi/insignia/actions/runs/53216375935)). How far the server can go back is in the [rollback limits](../../deployment/m5-runtime/README.md#rollback-limits).
+**Production**, `app.insigniacustomizer.com`, host alias `prod`, Compose project `insignia-prod` ([layout](../../deployment/m5-runtime/README.md#live-layout)). All images follow `:stable` at `14da45eafb0b0945f9a073847b74c1ccc16e7282`, tree `032953f8fb20bdf7e7d4e397c1845aa810e51e57`, released on 2 January 2027 ([tracker](https://github.com/optidigi/infra/commit/e1800f6d), [release run](https://github.com/optidigi/insignia/actions/runs/53232066778)). How far the server can go back is in the [rollback limits](../../deployment/m5-runtime/README.md#rollback-limits).
 
 | Component | Identity | Source |
 | --- | --- | --- |
-| Shopify Active version | `1320695103489`, profile `prod-release55-f5de6c5c-20270101`, source `f5de6c5c`, `maxLineFlags` 3, `maxLines` 64. The sole Active version; web runs its profile. `moduleHash` `48e981d626df2851637008ad1960c940ade448aebed260b9150985300e51430d`. | [Binding](../../deployment/m5-runtime/prod-release55-f5de6c5c-20270101-release-binding.json), [infra #167](https://github.com/optidigi/infra/pull/167) |
-| Shopify rollback | Production release 47 `1320150761473`, profile `prod-release47-15a81e94-20270101`, with the same Functions and limits. Nothing further back. Never release [these versions](operating-model.md#never). | [Rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
+| Shopify Active version | `1320695103489`, profile `prod-release55-f5de6c5c-20270101`, source `f5de6c5c`. The sole Active version; web runs its profile. `moduleHash` `48e981d626df2851637008ad1960c940ade448aebed260b9150985300e51430d`. | [Binding](../../deployment/m5-runtime/prod-release55-f5de6c5c-20270101-release-binding.json), [infra #167](https://github.com/optidigi/infra/pull/167) |
+| Shopify rollback | None until release 61 is active. Then release 55, with the same Functions and limits. Nothing further back. Never release [these versions](operating-model.md#never). | [Rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
 | Functions | Cart transform module `78ad9095…`, cart validation module `88b8a9ea…`. Both keep their registrations. | `4cfe9c8d46dba107539ed5ab331c8d707e0bf06d` |
-| Web | `ghcr.io/optidigi/insignia-web@sha256:cad66b693adac9e57b39b39b948f5578bc46de1e47fa905a4a7aeebbc772d107` | `cddf4ee6` |
-| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:cfb6dbaafa8677b606760ce0246ba5ff734052ec05457ebb665584005921a74d` for both. Automatic shop erasure is enabled. | `cddf4ee6` |
-| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:b86aa35da556d48b2fb3996fcf385851bfedaa02e7ceb26f59540585b9ae5f58`. The Cloudflare Worker `insignia-alerts` that mails runs version `059b8aed`. [Don't put an older one back](../../deployment/alerts/README.md#a-pulse-through-posthog). | `cddf4ee6` |
-| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:f21febfe6539915c86ac76b38950026cb2b04d5d2ce1d80d193e80e029060ec8`. | `cddf4ee6` |
+| Web | `ghcr.io/optidigi/insignia-web@sha256:51b9dad10fc12c413881597f8bc885977a136c4dc3e6ab36603b08fea3896aa2` | `14da45ea` |
+| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:fd8e7e4369308e9dbebc7226a0b08163414caf638156555f8353b6f90e4c5371` for both. Automatic shop erasure is enabled. | `14da45ea` |
+| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:9dced75fe981eb8750351cc44a0d681fdc71bb750131a1195c33bd4d286b8cad`. The Cloudflare Worker `insignia-alerts` that mails runs version `059b8aed`. [Don't put an older one back](../../deployment/alerts/README.md#a-pulse-through-posthog). | `14da45ea` |
+| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:9a57bef18cb4adf50baeef21a95ac669a37bee8c1995a978b783575efcb29c60`. | `14da45ea` |
 | Owners' dashboard | `insignia-prod-dashboard-1` from the web image, `dashboard.insigniacustomizer.com` behind Cloudflare Access. | [infra #146](https://github.com/optidigi/infra/pull/146) |
 | PostHog | EU, organization Insignia, with two projects: App (389261) and Website (429066). One server key reads and deletes in both. | [infra #149](https://github.com/optidigi/infra/pull/149), [#166](https://github.com/optidigi/infra/pull/166) |
-| Database | PostgreSQL 18.7. Application schema 125 through `20270101000300`, queue schema 49 (pg-boss 12.42.1). | [Rollback limits](../../deployment/m5-runtime/README.md#rollback-limits) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:51fce88fa97bcff83d3a95c7df6a192e514daf84a6d05d60f8d8251cbad70d59`. Its statistics are on ([turning them off](../../deployment/m5-runtime/README.md#the-websites-statistics-off-or-an-older-worker)). | `cddf4ee6` |
+| Database | PostgreSQL 18.7. Application schema 126 through `20270102000100`, queue schema 49 (pg-boss 12.42.1). | [Rollback limits](../../deployment/m5-runtime/README.md#rollback-limits) |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:9ec5604f967c39a6ca51d1ca6e8dcc596a90b511fa03856b7578aaf9f43a50e8`. Its statistics are on ([turning them off](../../deployment/m5-runtime/README.md#the-websites-statistics-off-or-an-older-worker)). | `14da45ea` |
 
 Only the owner's development and review stores are installed in production, among them the [test stores](#test-stores-and-test-orders).
 
@@ -87,7 +87,7 @@ Only the owner's development and review stores are installed in production, amon
 
 **The Shopify test app**, Insignia Staging (client `10e4569ab23b399437095bed15d68842`), stays with its test stores and orders until after the resubmission. There is no staging environment, so no server is behind it:
 
-- **Active version:** Staging 30 `1313831059457`, profile `staging-insignia-staging-30-ad59f28f`, Functions source `f1e6813c`, `maxLineFlags` 3. [Binding](../../deployment/m5-runtime/insignia-staging-30-ad59f28f-release-binding.json).
+- **Active version:** Staging 30 `1313831059457`, without a [release profile](../../deployment/m5-runtime/README.md#adding-a-release-profile).
 - **In its stores** the Insignia pages and the **Customize** buttons don't work. The test orders stay in Shopify, but their designs and print files are gone.
 
 ## Owner and operator checklist

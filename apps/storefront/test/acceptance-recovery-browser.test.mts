@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import type { BuyerConfig, DesiredGroup } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { bundleDesignerModule, designerScripts, openShop } from './designer-support.mts';
-import { type AjaxItem, ajaxBody, required, v3Carrier } from './support.mts';
+import { type AjaxItem, ajaxBody, cartAnswer, required, v3Carrier } from './support.mts';
 
 declare global {
   interface Window {
@@ -191,12 +191,11 @@ for (const mode of [
       }
       if (path.endsWith('/cart-state'))
         return route.fulfill({
-          json: {
-            groups: [mode.startsWith('republished-cart-line') ? ownLine : sibling],
-            labels: { '333': 'Retained sibling' },
-            quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-            repairRequired: false,
-          },
+          json: cartAnswer(
+            route.request().postDataJSON().lines,
+            [mode.startsWith('republished-cart-line') ? ownLine : sibling],
+            { labels: { '333': 'Retained sibling' }, quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' },
+          ),
         });
       if (path.endsWith('/config') && republishedNow && failConfig) {
         failConfig = false;

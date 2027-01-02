@@ -55,6 +55,7 @@ describe('cross-package provider composition', () => {
             billing: 'recurring-only',
             policyId: 'alpha',
             features: ['quote'],
+            includedProducts: 2,
           },
         ],
       },

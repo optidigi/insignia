@@ -2,7 +2,6 @@ import { z } from 'zod';
 import {
   BUYER_CART_CAPACITY,
   type BuyerCartCapacityExceeded,
-  BuyerCartCapacitySchema,
   buyerCartCapacityExceeded,
   OBSERVED_CART_LINES,
 } from './buyer-cart-capacity.js';
@@ -68,7 +67,7 @@ export const BuyerDesiredSchema = z
     }),
   })
   .superRefine((value, context) => {
-    const kind = buyerCartCapacityExceeded(BUYER_CART_CAPACITY, value.groups, value.capacity.ordinaryLineCount);
+    const kind = buyerCartCapacityExceeded(value.groups, value.capacity.ordinaryLineCount);
     if (kind)
       context.addIssue({
         code: 'custom',
@@ -206,8 +205,8 @@ export const BuyerConfigSchema = z.strictObject({
     .optional(),
   geometry: z.unknown(),
   imageUrls: z.record(z.string().max(128), z.url().max(4096)),
-  /** Only with `limits=1`: what this store's checkout takes now. */
-  cartCapacity: BuyerCartCapacitySchema.optional(),
+  /** Only with `limits=1`, which the pages of releases 47 and 55 send: without an answer they take 32 lines. */
+  cartCapacity: z.strictObject({ variants: z.int(), quantity: z.int(), cartLines: z.int() }).optional(),
   ready: z.boolean(),
 });
 export const BuyerSessionSchema = z.strictObject({
@@ -256,18 +255,9 @@ export const BuyerAcceptedCartSchema = z.strictObject({
   buckets: z.array(BuyerCartBucketSchema).min(1).max(BUYER_CART_CAPACITY.variants),
   desired: BuyerDesiredGroupsSchema,
 });
-export const BuyerCartRestorationSchema = z.strictObject({
-  groups: z.array(BuyerDesiredGroupSchema).max(BUYER_CART_CAPACITY.variants),
-  quoteId: BuyerIdSchema.optional(),
-  repairRequired: z.boolean(),
-  /** Unchanged but past its valid-through day: renewal may restore it. */
-  renewable: z.boolean().optional(),
-  labels: z.record(z.string().max(128), label).optional(),
-});
 /** keep: this session can sign it again. gone: checkout refuses it and this session can't renew it.
  * named: anything else that can't be kept, also when the server isn't sure. */
 export const BUYER_CART_ITEM_STATES = ['keep', 'gone', 'named'] as const;
-/** Only on request: an older browser refuses these fields and would take a partial answer as the whole. */
 export const BuyerCartItemsSchema = z.strictObject({
   items: z
     .array(
@@ -291,7 +281,7 @@ export const BuyerCartItemsSchema = z.strictObject({
   renewable: z.boolean(),
 });
 export type BuyerCartItems = z.infer<typeof BuyerCartItemsSchema>;
-/** A server that doesn't know it answers for the whole cart. */
+/** Servers up to cddf4ee6 answer per item only when asked. Goes once no such server is a rollback target. */
 export const BUYER_CART_ITEMS_QUERY = 'items=1';
 export const BuyerConfirmationResultSchema = z.strictObject({
   id: BuyerIdSchema,
@@ -336,10 +326,7 @@ export function parseBuyerResponse(route: string, value: unknown): unknown {
   if (route === 'quote-proposals') return BuyerProposalSchema.parse(value);
   if (/^(?:quote-proposals\/[a-f0-9-]+\/accept|quotes\/[a-f0-9-]+\/renew)$/.test(route))
     return BuyerAcceptedCartSchema.parse(value);
-  if (route === 'cart-state')
-    return value !== null && typeof value === 'object' && 'items' in value
-      ? BuyerCartItemsSchema.parse(value)
-      : BuyerCartRestorationSchema.parse(value);
+  if (route === 'cart-state') return BuyerCartItemsSchema.parse(value);
   if (/^cart-applications\/[a-f0-9-]+\/confirm$/.test(route)) return BuyerConfirmationResultSchema.parse(value);
   if (/^designs\/[a-f0-9-]+\/restore$/.test(route)) return BuyerDesignRestorationSchema.parse(value);
   if (/^designs\/[a-f0-9-]+$/.test(route)) return BuyerDesignResultSchema.parse(value);

@@ -83,8 +83,14 @@ function fixture(
     const path = new URL(requestUrl(url), 'https://fixture.test').pathname;
     calls.push(path);
     if (path.endsWith('/v1/cart-state') && options.cartState) return options.cartState();
-    if (path.endsWith('/v1/cart-state'))
-      return Response.json({ groups: [group], quoteId, repairRequired: true, renewable: options.renewable ?? true });
+    if (path.endsWith('/v1/cart-state')) {
+      const keys = (JSON.parse(String(init.body)).lines as { key: string }[]).map(({ key }) => key);
+      return answers(
+        keys,
+        keys.map(() => 'keep'),
+        options.renewable ?? true,
+      );
+    }
     if (path.endsWith(`/v1/quotes/${quoteId}/renew`)) {
       renewBodies.push(JSON.parse(String(init.body)));
       return (
@@ -312,15 +318,14 @@ test('renewal still succeeds in a tab whose earlier unknown write was retired by
   f.storage.set(
     'insignia-cart-intent-v1',
     JSON.stringify({
-      version: 1,
+      version: 2,
       phase: 'abandoned',
       before: tombstone,
       goal: tombstone,
       quote: tombstone,
-      abandoned: [tombstone],
+      abandoned: [{ set: tombstone, at: Date.now() }],
     }),
   );
-  f.storage.set('insignia-cart-unresolved-v2', '1');
   const { result } = await f.run();
   assert.equal(result, true);
   assert.deepEqual(f.writes, ['/cart/add.js', '/cart/update.js']);
@@ -392,21 +397,17 @@ test('without a session an item is gone only once its days are over everywhere, 
   );
 });
 
-test('an unreachable server, an older one and a wrong country or currency call nothing gone (#1301)', async () => {
+test('an unreachable server and a wrong country or currency call nothing gone (#1301)', async () => {
   const before = fixture().items();
   const outage = fixture({ cartState: () => Response.json({ code: 'UNAVAILABLE' }, { status: 503 }) });
   await assert.rejects(outage.standing());
   await assert.rejects(outage.remove());
   assert.deepEqual(outage.items(), before);
-  const older = fixture({ renewable: false });
-  assert.deepEqual((await older.standing()).result, { gone: 0, goneKeys: [], renewable: false });
-  await older.remove();
-  assert.deepEqual(older.items(), before);
   const elsewhere = fixture({ cartState: () => answers(['custom-0', 'custom-2'], ['named', 'named']) });
   assert.deepEqual((await elsewhere.standing()).result, { gone: 0, goneKeys: [], renewable: false });
   await elsewhere.remove();
   assert.deepEqual(elsewhere.items(), before);
-  assert.deepEqual([...outage.writes, ...older.writes, ...elsewhere.writes], []);
+  assert.deepEqual([...outage.writes, ...elsewhere.writes], []);
 });
 
 test('"Renew prices" stays for an expired set that this session can renew (#1301)', async () => {
@@ -419,9 +420,7 @@ test('a failed answer about the cart is forgotten, and the next one is kept (#13
   let fails = true;
   const f = fixture({
     cartState: () =>
-      fails
-        ? new Response('{}', { status: 500 })
-        : Response.json({ groups: [group], quoteId, repairRequired: true, renewable: true }),
+      fails ? new Response('{}', { status: 500 }) : answers(['custom-0', 'custom-2'], ['keep', 'keep'], true),
   });
   const asked = () => f.calls.filter((path) => path.endsWith('/v1/cart-state')).length;
   await assert.rejects(f.standingOnce());

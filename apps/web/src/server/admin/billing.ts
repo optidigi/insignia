@@ -4,7 +4,7 @@ import {
   type PlanFeaturePolicy,
   projectEntitlement,
 } from '@insignia/application';
-import { LIST_PRICES, type StoreSwitches } from '@insignia/contracts';
+import { LIST_PRICES, PLAN_RULES, type StoreSwitches } from '@insignia/contracts';
 import { createObservability } from '@insignia/observability';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import type { BillingView } from '../../shared/billing-view.js';
@@ -170,7 +170,7 @@ export function createMerchantBillingReader(ports: {
         productionTools: recognized && projection.features.includes('m5.production-tools'),
         setupCopy: recognized && projection.features.includes('m5.copy-setup'),
         // Unknown plans leave this out, so the editor never says a Pro store needs Pro.
-        ...(recognized && { logoLater: projection.features.includes('m5.logo-later') }),
+        ...(recognized && { logoLater: projection.features.includes(PLAN_RULES.logoLater) }),
       }),
       ...(includedProducts && { includedProducts }),
       standardPrice:

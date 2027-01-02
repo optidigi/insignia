@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
 import { useArtworkName } from './file-name';
-import { IconArrowLeft, IconArrowRight, IconChevronDown } from './legacy-icons';
+import { IconArrowLeft, IconArrowRight, IconChevronDown } from './icons';
 import { LiveMessage } from './live-message';
 import type { Artwork, Position, Print } from './model';
 import {

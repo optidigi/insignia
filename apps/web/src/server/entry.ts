@@ -1,4 +1,5 @@
 import { startServer } from '@astrojs/node/server.js';
+import { parseEntitlementPolicy } from '@insignia/application';
 import { reportProcessErrors } from '@insignia/observability';
 import { assertSelectedRuntimeAppIdentity } from '@insignia/shopify';
 import { finishPublicationsOnStop } from './publication-drain.js';
@@ -13,6 +14,9 @@ const LISTEN_ERRORS = ['EADDRINUSE', 'EADDRNOTAVAIL', 'EACCES'] as const;
 
 reportProcessErrors(webUsage, 'server');
 assertSelectedRuntimeAppIdentity(process.env);
+// Local development may have none. A wrong one would otherwise only stop the admin and the Designer, and pass /live.
+if (process.env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON)
+  parseEntitlementPolicy(process.env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON);
 const { server, done } = startServer();
 finishPublicationsOnStop(server.server);
 startStorePlanLooks(process.env);

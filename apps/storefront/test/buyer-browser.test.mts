@@ -25,6 +25,7 @@ import { blueShirtConfig as config } from './buyer-configs.mts';
 import {
   type AjaxItem,
   ajaxBody,
+  cartAnswer,
   createStorefrontTestServer as createServer,
   lineCarriers,
   previewPhoto,
@@ -738,6 +739,11 @@ async function withRetainedBuyer(
       const body = record(route.request().postDataJSON());
       assert.equal(body.capability, 'abc.def');
       if (path.endsWith('/cart-state')) {
+        const lines = body.lines as { key: string; variantId: string }[];
+        const known = {
+          labels: { '111': 'Synthetic shirt', '333': 'Other synthetic shirt' },
+          quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        };
         if (observedQuantities) {
           const observed = groups.map((group) => ({
             ...group,
@@ -749,12 +755,7 @@ async function withRetainedBuyer(
             }),
           }));
           return route.fulfill({
-            json: {
-              groups: observed,
-              labels: { '111': 'Synthetic shirt', '333': 'Other synthetic shirt' },
-              quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-              repairRequired: false,
-            },
+            json: cartAnswer(lines, observed, known),
           });
         }
         const expected = groups.flatMap((group) => group.variants);
@@ -769,12 +770,7 @@ async function withRetainedBuyer(
         )
           return route.fulfill({ status: 409, json: { error: 'Cart quantity changed' } });
         return route.fulfill({
-          json: {
-            groups,
-            labels: { '111': 'Synthetic shirt', '333': 'Other synthetic shirt' },
-            quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-            repairRequired: false,
-          },
+          json: cartAnswer(lines, groups, known),
         });
       }
       if (path.endsWith('/quote-proposals')) {
@@ -1640,7 +1636,10 @@ test('an incompatible republish shows the empty place and says so, and never pri
 async function reachRepair({ page, host }: RetainedScenario) {
   await reviewRetained(host);
   await applyButton(host).and(host.locator(':enabled')).waitFor();
-  await page.evaluate(() => sessionStorage.setItem('insignia-cart-unresolved-v2', '1'));
+  // What an Add without an answer leaves behind.
+  const [before, goal, quote] = ['a', 'b', 'c'].map((digit) => digit.repeat(64));
+  const unanswered = JSON.stringify({ version: 2, phase: 'pending', before, goal, quote, abandoned: [] });
+  await page.evaluate((intent) => sessionStorage.setItem('insignia-cart-intent-v1', intent), unanswered);
   await applyButton(host).click();
   await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
 }
@@ -2867,7 +2866,7 @@ test('lost optional captured product preview keeps valid production choices and 
       accepts = 0,
       writes = 0;
     await page.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) =>
-      route.fulfill({ json: { groups: [], repairRequired: false } }),
+      route.fulfill({ json: cartAnswer(route.request().postDataJSON().lines, []) }),
     );
     await page.route('**/apps/insignia/v1/quote-proposals', (route) => {
       quoted = BuyerProposalRequestSchema.parse(route.request().postDataJSON());
@@ -3118,17 +3117,16 @@ async function withSizeOffTheStore(
     });
     await page.route('**/apps/insignia/v1/cart-state*', (route) =>
       route.fulfill({
-        json: {
-          groups: [
+        json: cartAnswer(
+          route.request().postDataJSON().lines,
+          [
             {
               ...group,
               variants: items.map(({ variant_id, quantity }) => ({ variantId: String(variant_id), quantity })),
             },
           ],
-          labels: { '111': 'Synthetic shirt' },
-          quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-          repairRequired: false,
-        },
+          { labels: { '111': 'Synthetic shirt' }, quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' },
+        ),
       }),
     );
     await reopenOwned(page, trigger, host);

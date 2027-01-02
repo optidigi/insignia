@@ -5,7 +5,7 @@ import type { CartRequest } from '../../../frontend/designer/src/runtime.ts';
 import type { BuyerConfig, DesiredGroup } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
-import { type AjaxItem, fetchBody, requestUrl, v3Carrier } from './support.mts';
+import { type AjaxItem, cartAnswer, fetchBody, requestUrl, v3Carrier } from './support.mts';
 
 function gate() {
   let open!: () => void;
@@ -122,12 +122,7 @@ function fixture(options: {
         });
       }
       if (name === 'cart-state')
-        return Response.json({
-          groups: options.cartGroups ?? [],
-          labels: {},
-          quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-          repairRequired: false,
-        });
+        return Response.json(cartAnswer(JSON.parse(String(init.body)).lines, options.cartGroups ?? []));
       if (name === 'designs') {
         if (options.saveStatus) return Response.json({ error: 'conflict' }, { status: options.saveStatus });
         return Response.json({ id: path.split('/').at(-1), version: 1, value: JSON.parse(String(init.body)).group });

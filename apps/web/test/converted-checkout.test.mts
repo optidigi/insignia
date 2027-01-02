@@ -12,7 +12,6 @@ import {
   publicKeyFromSeed,
 } from '@insignia/application';
 import { verifyLineSetV3 } from '@insignia/cart-authorization';
-import { releaseCartCapacity } from '@insignia/contracts';
 import type { PublishedConfig } from '@insignia/domain';
 import { createShopifyAdminGraphqlReadTransport, resolveStoreConversions } from '@insignia/shopify';
 import { fixture as functionInput, invoke, TARGETS } from '../../../scripts/functions/runtime.mts';
@@ -241,7 +240,7 @@ async function buy(country: string, currency: string, own: string, others: strin
     clock: () => now,
     fetchImpl,
     maxObservationAgeMs: 30_000,
-    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1, maxLines: 32 },
+    releaseProfile: PRODUCTION,
   }).config(new Request(`https://app.invalid/v1/config?${new URLSearchParams({ ...query, signature })}`));
   const configReads = reads.splice(0);
 
@@ -269,8 +268,6 @@ async function buy(country: string, currency: string, own: string, others: strin
         })),
     },
     signing: { keyId: 7, signer },
-    maxLineFlags: 1,
-    cartCapacity: releaseCartCapacity(32),
     readiness: { assertReady: async () => {} },
   });
   const { quote, authorization } = await acceptQuote(

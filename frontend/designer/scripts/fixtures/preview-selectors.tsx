@@ -7,7 +7,6 @@ import type { DesignerPorts } from '../../src/runtime';
 import { buildShopifyVariantMatrix } from '../../src/shopify-variant-matrix';
 import '../../src/style.css';
 import '../../src/theme.css';
-import '../../src/polish.css';
 import '../../src/review.css';
 
 const parameters = new URLSearchParams(location.search);
@@ -58,7 +57,6 @@ const config = configSchema.parse({
   garment: 'tshirt',
   preview: 'illustration',
   maxQuantity: 99,
-  cartCapacity: { variants: Number(parameters.get('cartLines') ?? 32), quantity: 99, cartLines: 200 },
   artworkLater: false,
   artworkOnly: parameters.has('artworkOnly'),
   optionPresentation: oneOption

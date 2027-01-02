@@ -147,7 +147,7 @@ function fixture(authority?: {
     },
     clock: () => new Date(clock),
     maxObservationAgeMs: 30000,
-    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1, maxLines: 32 },
+    releaseProfile: PRODUCTION,
   };
   return {
     input,
@@ -309,7 +309,14 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     input.entitlementPolicy = {
       policyVersion: 'synthetic-flat',
       maxAgeMs: 300000,
-      plans: [{ billing: 'recurring-only', planHandle: 'flat', policyId: 'lean', features: ['m5.logo-later'] }],
+      plans: [
+        {
+          billing: 'recurring-only',
+          planHandle: 'flat',
+          policyId: 'lean',
+          features: ['m5.logo-later', 'm5.unlimited-products'],
+        },
+      ],
     };
     input.readSubscription = async () => {
       subscriptionReads++;
@@ -520,16 +527,16 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     excessive.groups = [
       {
         ...excessive.groups[0]!,
-        variants: Array.from({ length: 17 }, (_, i) => ({ variantId: String(2000 + i), quantity: 1 })),
+        variants: Array.from({ length: 33 }, (_, i) => ({ variantId: String(2000 + i), quantity: 1 })),
       },
       {
         ...excessive.groups[0]!,
         productId: '112',
-        variants: Array.from({ length: 16 }, (_, i) => ({ variantId: String(3000 + i), quantity: 1 })),
+        variants: Array.from({ length: 32 }, (_, i) => ({ variantId: String(3000 + i), quantity: 1 })),
       },
     ];
     await assert.rejects(() => services.propose(scope, excessive), /capacity exceeded before provider reads/);
-    assert.equal(activeAcquisitions, 0, '33 TOTAL selections across products fail before credential/provider work');
+    assert.equal(activeAcquisitions, 0, '65 TOTAL selections across products fail before credential/provider work');
     if (drift === false) {
       const originalEffective = input.core.acceptedQuotes.getEffective;
       const originalFetch = input.fetchImpl!;
@@ -1565,7 +1572,7 @@ test('production buyer checks the price currency, not the Market, before Lean pr
     input.entitlementPolicy = {
       policyVersion: 'synthetic-flat',
       maxAgeMs: 300000,
-      plans: [{ planHandle: 'flat', billing: 'recurring-only', policyId: 'lean', features: [] }],
+      plans: [{ planHandle: 'flat', billing: 'recurring-only', policyId: 'lean', features: ['m5.unlimited-products'] }],
     };
     input.readSubscription = async () => {
       subscriptionReads++;
@@ -1729,11 +1736,8 @@ test('production config reads real country-contextual base amounts and selected 
         assert.equal(result.selectedSetup, undefined);
         assert.equal(result.title, 'Owned');
         assert.equal('handle' in result, false);
-        const services = (maxLineFlags: 1 | 3) =>
-          createProductionBuyerServices({ ...input, releaseProfile: { ...input.releaseProfile, maxLineFlags } });
-        assert.equal('handle' in (await services(1).config(configRequest({ company: '1' }))), false);
-        assert.equal('handle' in (await services(3).config(configRequest())), false);
-        assert.equal((await services(3).config(configRequest({ company: '1' }))).handle, 'owned');
+        const company = await createProductionBuyerServices(input).config(configRequest({ company: '1' }));
+        assert.equal(company.handle, 'owned');
         if (selectedOptions.length) {
           assert.equal(result.shopCurrency, 'USD');
           assert.deepEqual(result.decorationPrices, []);
@@ -2391,7 +2395,7 @@ test('an unsupported currency keeps its explanation when the Market denies a mix
   input.entitlementPolicy = {
     policyVersion: 'synthetic-flat',
     maxAgeMs: 300000,
-    plans: [{ planHandle: 'flat', billing: 'recurring-only', policyId: 'lean', features: [] }],
+    plans: [{ planHandle: 'flat', billing: 'recurring-only', policyId: 'lean', features: ['m5.unlimited-products'] }],
   };
   input.readSubscription = async () => ({
     schemaVersion: 'm4-active-subscription-v1',
@@ -2461,8 +2465,7 @@ test('#1332: the Designer and the price check ask for the same included products
     planHandle,
     policyId: planHandle,
     billing: 'recurring-only' as const,
-    features: [],
-    ...(includedProducts && { includedProducts }),
+    ...(includedProducts ? { features: [], includedProducts } : { features: ['m5.unlimited-products'] }),
   });
   input.entitlementPolicy = {
     policyVersion: 'synthetic',
@@ -2554,14 +2557,10 @@ test('#1332: the Designer and the price check ask for the same included products
   assert.equal(asked.length, 6);
 
   subscription = { handle: 'three', active: true };
-  for (const limited of [plan('three', 3), { ...plan('three'), features: ['m5.one-product'] }]) {
-    input.entitlementPolicy = { ...input.entitlementPolicy, plans: [limited] };
-    productIds = ['222'];
-    assert.equal(await opens(), 'ENTITLEMENT_DENIED NOT_IN_PLAN');
-    productIds = ['111'];
-    assert.equal(await opens(), 'opens');
-  }
-  input.entitlementPolicy = { ...input.entitlementPolicy, plans: [plan('insignia-pro'), plan('three', 3)] };
+  productIds = ['222'];
+  assert.equal(await opens(), 'ENTITLEMENT_DENIED NOT_IN_PLAN');
+  productIds = ['111'];
+  assert.equal(await opens(), 'opens');
   const answered = input.readSubscription;
   observedAt = new Date(+now - 23 * 3600000);
   input.readSubscription = createSubscriptionCache(answered, input.entitlementPolicy.maxAgeMs, () => +now);

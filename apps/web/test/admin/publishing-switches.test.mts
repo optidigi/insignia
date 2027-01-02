@@ -10,8 +10,12 @@ import { byPlan } from '../http-fixtures.mts';
 const now = new Date('2026-12-29T12:00:00.000Z');
 const actor = { tenantShopId: 'tenant', shopId: 'gid://shopify/Shop/1', installationGeneration: '1' } as AdminActor;
 const plans = [
-  { planHandle: 'insignia-free', policyId: 'free', features: ['base', 'm5.one-product'] },
-  { planHandle: 'insignia-pro', policyId: 'pro', features: ['base', 'm5.logo-later'] },
+  { planHandle: 'insignia-free', policyId: 'free', features: ['m5.configure', 'm5.required'], includedProducts: 1 },
+  {
+    planHandle: 'insignia-pro',
+    policyId: 'pro',
+    features: ['m5.configure', 'm5.required', 'm5.logo-later', 'm5.unlimited-products'],
+  },
 ].map((plan) => ({ ...plan, billing: 'recurring-only' as const }));
 
 async function publish(
@@ -41,10 +45,7 @@ async function publish(
     commerce: {
       appId: 'gid://shopify/App/7',
       appHandle: 'insignia',
-      policy: {
-        catalog: { policyVersion: 'test', maxAgeMs: 60_000, plans },
-        features: { base: 'base', required: 'base', logoLater: 'm5.logo-later', options: 'base', pricing: 'base' },
-      },
+      policy: { policyVersion: 'test', maxAgeMs: 60_000, plans },
       partner: {
         read: async () => ({
           schemaVersion: 'm4-active-subscription-v1',

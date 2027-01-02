@@ -57,7 +57,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Queue schema.** Web and worker accept exactly one, now 49. Every rollback target runs it.
 - **Theme binding.** An image older than the binding of the running profile can't start with it: put the profile and then Shopify back first ([rollback](#activate-a-production-shopify-version)).
 
-**The server can go back to `5ab15465`** under the running profile, and to `5a8326e2` (release 47) once web runs `prod-release47-15a81e94-20270101`. No further: orders of more than 10,000 pieces are stored since 1 January 2027, and older images can't read them. Put the right profile first. Before `5a8326e2`, also [end the watch on the pulse](../alerts/README.md#a-pulse-through-posthog), because its worker sends none. Then [release](#release-channels) the older commit. The migrations stay.
+**The server can go back** to the commit that added the running profile's binding, and to `5ab15465` once web runs `prod-release55-f5de6c5c-20270101`. No further: older images know neither profile. Put the right profile first, then [release](#release-channels) the older commit. The migrations stay.
 
 If a merged infra change fails to deploy, the server is back on its old settings but infra's `main` still has the bad ones, and every deploy tries them again: revert that pull request first.
 
@@ -110,11 +110,11 @@ Who withdrew has to be deleted in PostHog within 30 days, whatever we run.
 
 ### Adding a release profile
 
-[`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists production's running, next and rollback releases and the newest one of the test app "Insignia Staging", with what the [store check](../../docs/specification.md#store-check) expects of a store. There is no default. For a new version, in one PR:
+[`runtime-release-profile.ts`](../../packages/shopify/src/runtime-release-profile.ts) lists production's running, next and rollback releases, with what the [store check](../../docs/specification.md#store-check) expects of a store. The test app "Insignia Staging" has an entry only while a server runs it. There is no default. For a new version, in one PR:
 
-- Add an entry, as the first of its app: `name` (production: the version tag; test app: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs), `app` and `maxLineFlags` (the highest header `flags` its Functions accept: 1 for [signed base prices](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price), 3 also for [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices)) and `maxLines` (the customized lines its Functions accept: 32, or 64 with 500,000 items per line, [limits](../../docs/architecture/CART-LINE-V3.md#limits)).
+- Add an entry, as the first of its app: `name` (production: the version tag; test app: `staging-` plus the version tag), `activeVersionRef` (the version's ID), `functions` (the Function build it runs) and `app`. The server signs the same for every release, so its Functions must read [company prices](../../docs/architecture/CART-LINE-V3.md#company-prices) and the whole [limits](../../docs/architecture/CART-LINE-V3.md#limits).
 - Add `<version tag>-release-binding.json` here, with the readback of the inactive version. `scripts/release/profiles.test.mts` fails unless every entry has its binding file and the two agree.
-- Only for a new Function build: add its constant in the same file (source commit, API version, input-query hashes) and the header flags and lines it reads in `profiles.test.mts`. `CURRENT_FUNCTION_BUILD` in [`profiles.mts`](../../scripts/release/profiles.mts) always describes the current source.
+- Only for a new Function build: add its constant in the same file (source commit, API version, input-query hashes). `CURRENT_FUNCTION_BUILD` in [`profiles.mts`](../../scripts/release/profiles.mts) always describes the current source.
 - Only for other scopes: change `REQUIRED_SCOPES` in the same file. All profiles share it, so a scope that a running version doesn't request yet stops signing for its stores.
 - Delete the entry and binding file of a production release that is no longer running or its rollback, and of the test app's previous one.
 
@@ -543,8 +543,6 @@ Additive migrations stay applied when images roll back, so the `production ledge
 
 The [operating model](../../docs/delivery/operating-model.md#permissions) says who may do this and names the versions that must never be released. Record the basis first; it covers going back to the current Active version too. Take the candidate's identities from its release binding, and those of the Active version and its rollback from [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
-To read the rollback to release 47 back: `maxLineFlags` 3, `maxLines` 64 and the identities in [its binding](prod-release47-15a81e94-20270101-release-binding.json).
-
 **Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile ([Promote to production](#promote-to-production)), and read production back.
 2. Run the promote check with `--release-profile <candidate profile>`. Its `release profile` line must name the candidate version.
@@ -558,7 +556,7 @@ To read the rollback to release 47 back: `maxLineFlags` 3, `maxLines` 64 and the
    ```
    Run it from the candidate's package with the order card's `node_modules` in place. Without them the CLI refuses before it releases anything ("Type reference for admin.order-details.block.render could not be found").
 2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, and the Active module config matches the candidate's `moduleHash`. If this fails, don't merge the infra PR; roll back.
-3. Merge the infra PR at once. Exception: with a higher `maxLineFlags` or `maxLines`, first wait until the new Functions run, which can take Shopify several minutes. Put a cart that only they accept in two stores before you activate, and merge as soon as both reach checkout. Once infra's `validate` passes, infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
+3. Merge the infra PR at once. Once infra's `validate` passes, infra-sync recreates web with the new profile. [Signing pauses](#signing-pause) only when the versions differ in something the store check compares.
 
 **Pausing around a switch, when you need that:** set `INSIGNIA_M7_BUYER_ENABLED=0` (signing) and `INSIGNIA_M8_PURCHASE_ENABLED=0` (purchase processing) in infra's `prod.env` and merge. Before you switch Shopify, wait until `/var/lib/infra/last-sync.json` names that commit with an empty `failed`, and check that web and worker run with 0. Until then a failed deploy goes back to the previous settings, with both at 1. Keep both at 0 until step 2 confirms the sole Active version and web runs the new profile, then set them back to 1 in a separate pull request.
 
@@ -570,8 +568,8 @@ To read the rollback to release 47 back: `maxLineFlags` 3, `maxLines` 64 and the
 - Record the activation in [Deployed identities](../../docs/delivery/state.md#deployed-identities).
 
 **Rollback:**
-- **Shopify and profile.** To release 47, whose Functions and limits are the same, so either order works. From the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version prod-release47-15a81e94-20270101 --allow-updates`. Then revert the infra pull request that selected `prod-release55-f5de6c5c-20270101`, with the current image pins, and wait until `/var/lib/infra/last-sync.json` names a commit that has it, with an empty `failed`, and web runs `prod-release47-15a81e94-20270101`. Also do this when the switch failed: a later sync would select the new profile again.
-- **To a profile with a lower `maxLineFlags` or `maxLines`**, always change the profile first and release the previous Shopify version at once after it. In the other order the server keeps signing sets that the restored Functions refuse. A version without an extension that the Active one has also needs `--allow-deletes`.
+- **Shopify and profile.** To the version under "Shopify rollback" in [Deployed identities](../../docs/delivery/state.md#deployed-identities). From the Active version's package with the order card's `node_modules` in place, run `shopify app release --config shopify.app.prod.toml --version <its tag> --allow-updates`. Then revert the infra pull request that selected the newer profile, with the current image pins, and wait until `/var/lib/infra/last-sync.json` names a commit that has it, with an empty `failed`, and web runs the older profile. With the same Functions and limits either order works. Also do this when the switch failed: a later sync would select the new profile again.
+- **To a version without an extension that the Active one has:** the command also needs `--allow-deletes`.
 - **Server.** See [Rollback limits](#rollback-limits).
 - **Read the rollback back:** the previous version is the sole Active one, the version count is unchanged, web runs the restored profile, and web and worker are healthy.
 

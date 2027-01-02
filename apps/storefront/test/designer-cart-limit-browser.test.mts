@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
-import { BUYER_CART_CAPACITY, type BuyerCartCapacity, EARLIER_CART_CAPACITY } from '@insignia/contracts';
+import { test } from 'node:test';
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { chromium } from 'playwright';
 import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
@@ -15,12 +15,11 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     server: boolean,
     lines: boolean,
     full: boolean,
-    cartCapacity: BuyerCartCapacity,
   ) => `<!doctype html><html><body><p>Shopify product page</p><script type="module">
  import {createDesignerFrame} from '/host.js';
  window.preparations=0;
  const limit=()=>Object.assign(new Error(${server ? "'Your cart has reached the customization limit.'" : "'Cart customization limit reached'"}),${server ? "{status:422,code:'CAPACITY_EXCEEDED'" : "{code:'CAPACITY_EXCEEDED'"}${lines ? ',cartLines:true}' : '}'});
- createDesignerFrame({config:${JSON.stringify({ ...designerProduct, cartCapacity })},locale:'${locale}',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},review:{prepare:async()=>{window.preparations++;throw limit()}},cart:{commit:async(request)=>{request.onPreparing?.();throw limit()},otherLines:async()=>${full ? cartCapacity.variants : 0}}},onClose(){}});
+ createDesignerFrame({config:${JSON.stringify(designerProduct)},locale:'${locale}',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},review:{prepare:async()=>{window.preparations++;throw limit()}},cart:{commit:async(request)=>{request.onPreparing?.();throw limit()},otherLines:async()=>${full ? BUYER_CART_CAPACITY.variants : 0}}},onClose(){}});
  </script></body></html>`;
   const { browser, origin } = await openShop(
     t,
@@ -31,7 +30,6 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
         url.searchParams.has('server'),
         url.searchParams.has('lines'),
         url.searchParams.has('full'),
-        url.searchParams.has('larger') ? BUYER_CART_CAPACITY : EARLIER_CART_CAPACITY,
       ),
     await designerScripts(),
   );
@@ -67,7 +65,6 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
     message: 'Maximum erreicht. Entfernen Sie einige Artikel und bestellen Sie diese separat.',
     action: 'Mengen bearbeiten',
   });
-  assert.deepEqual(await review('locale=en&server&larger'), english);
   // Over 200 cart lines in total: generic copy, since the buyer didn't exceed the customized ones.
   assert.deepEqual(await review('locale=en&server&lines'), {
     message: 'Your cart has too many items to add this customization. Remove items from your cart to continue.',
@@ -81,13 +78,12 @@ test('a cart over the signed-set capacity crosses the frame bridge as a cart lim
   assert.equal(await frame.locator('.cart-submit-error').count(), 0);
 });
 
-async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity) {
-  const { variants: lines, quantity: pieces } = cartCapacity;
+test('Quantities says how many of 64 options to remove once the cart can’t hold them, with what the cart already has', async (t) => {
+  const { variants: lines, quantity: pieces } = BUYER_CART_CAPACITY;
   const sizes = Array.from({ length: 8 }, (_, index) => ({ id: `s${index}`, label: `Size ${index + 1}` }));
   const config = {
     ...designerProduct,
     maxQuantity: pieces,
-    cartCapacity,
     sizes,
     colors: [{ ...designerProduct.colors[0], availableSizeIds: sizes.map(({ id }) => id) }],
     variantMatrix: sizes.map(({ id }, index) => ({
@@ -150,8 +146,4 @@ async function quantitiesFollow(t: TestContext, cartCapacity: BuyerCartCapacity)
     .waitFor();
   await field.fill(String(pieces + 1));
   await error.getByText(`Enter a whole number, up to ${pieces.toLocaleString('en-US')}.`, { exact: true }).waitFor();
-}
-test('Quantities says how many options to remove once the cart can’t hold them, with what the cart already has', (t) =>
-  quantitiesFollow(t, EARLIER_CART_CAPACITY));
-test('Quantities takes 64 options of 500,000 pieces when the store’s release does', (t) =>
-  quantitiesFollow(t, BUYER_CART_CAPACITY));
+});

@@ -17,13 +17,12 @@ import {
   type LineRecordV3,
   linearLineRecordsV3,
 } from '@insignia/cart-authorization';
-import type { BuyerCartCapacity } from '@insignia/contracts';
+import { PLAN_RULES } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import {
   type ActiveSubscriptionSnapshot,
   type AdminCredentialSource,
   type AdminGraphqlReadTransport,
-  type RuntimeReleaseProfile,
   readShopContext,
   resolveVariantContext,
 } from '@insignia/shopify';
@@ -74,8 +73,6 @@ export function createQuoteAuthorityPorts(input: {
   /** Bind per request, never from quote JSON or a shared cache. */
   artworkAuthority?: ArtworkScope;
   signing: { keyId: number; signer: AuthorizationSigner };
-  maxLineFlags: RuntimeReleaseProfile['maxLineFlags'];
-  cartCapacity: BuyerCartCapacity;
   readiness: QuoteAuthorityPorts['readiness'];
   clock?: () => Date;
   ids?: { quoteId(): string; setId(): string };
@@ -88,7 +85,6 @@ export function createQuoteAuthorityPorts(input: {
   return {
     clock,
     ids: { quoteId: ids.quoteId },
-    cartCapacity: input.cartCapacity,
     tenant: {
       async getActive(shopId, installationGeneration) {
         const scope = await input.core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration });
@@ -136,7 +132,7 @@ export function createQuoteAuthorityPorts(input: {
         return {
           ...entitlement,
           ...(includedProductIds && { includedProductIds }),
-          allowsDeferredArtwork: entitlement.features.includes('m5.logo-later'),
+          allowsDeferredArtwork: entitlement.features.includes(PLAN_RULES.logoLater),
         };
       },
     },
@@ -145,8 +141,6 @@ export function createQuoteAuthorityPorts(input: {
     },
     catalog: {
       async resolveVariantContext(target) {
-        if (target.context.companyLocationId !== undefined && input.maxLineFlags < 3)
-          throw new BuyerRejectedError('REVIEW_REQUIRED', 'checkout cannot read company prices yet');
         const productId = numericShopifyId(target.productId);
         const variantIds = target.variantIds.map(numericShopifyId);
         const result = await resolveVariantContext(
@@ -172,7 +166,6 @@ export function createQuoteAuthorityPorts(input: {
       admit({ economics, capacity }) {
         lineRecordsFor(economics);
         const result = admitCandidate(
-          input.cartCapacity,
           economics.lines.map((line) => ({ index: line.lineIndex, quantity: line.quantity })),
           { ordinaryLineHint: capacity.ordinaryLineCount },
         );
@@ -188,8 +181,6 @@ export function createQuoteAuthorityPorts(input: {
           throw new Error('cart input availability estimate exceeds candidate reference');
       },
       async issue({ quote, window, context = quote }) {
-        if (context.companyLocationId !== undefined && input.maxLineFlags < 3)
-          throw new BuyerRejectedError('REVIEW_REQUIRED', 'checkout cannot read company prices yet');
         const records = lineRecordsFor(quote.economics);
         const setId = ids.setId();
         const validThroughDay = window?.validThroughDay ?? quote.validThroughDay;

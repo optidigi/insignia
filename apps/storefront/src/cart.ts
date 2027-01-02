@@ -1,4 +1,4 @@
-import { BUYER_CART_CAPACITY, buyerCartCapacityExceeded } from '@insignia/contracts';
+import { buyerCartCapacityExceeded } from '@insignia/contracts';
 import { keptLabel, withLabel } from './cart-label.ts';
 import { isCustomized, LABEL, LINE, PREFIX_CHARS } from './cart-line.ts';
 
@@ -182,44 +182,38 @@ const TOMBSTONES = 4;
  * admitted anywhere.
  */
 const TOMBSTONE_LIFETIME_MS = 3 * 86_400_000;
-/** SHA-256 of the empty string: a legacy uncertainty without a carrier identity. */
-const LEGACY_SET = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+/** SHA-256 of the empty string: the `quote` of a removal, which adds no set that could still land. */
+const NO_SET = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const isDigest = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-/**
- * A version-1 entry's undated tombstones count from `now`, so a caller that persists the result
- * lets them expire.
- */
-export function parseCartMutationIntent(value: unknown, now = Date.now()): CartMutationIntent | null {
+export function parseCartMutationIntent(value: unknown): CartMutationIntent | null {
   if (value === null) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid cart recovery state');
-  const input = value as Omit<CartMutationIntent, 'version' | 'abandoned'> & { version: unknown; abandoned: unknown };
-  const abandoned: unknown[] = Array.isArray(input.abandoned) ? input.abandoned : [];
-  const entries =
-    input.version === 1
-      ? abandoned.map((set) => ({ set, at: now }))
-      : abandoned.map((entry) =>
-          entry && typeof entry === 'object' && Object.keys(entry).sort().join(',') === 'at,set'
-            ? (entry as { set: unknown; at: unknown })
-            : { set: null, at: null },
-        );
+  const input = value as CartMutationIntent;
+  const entries = Array.isArray(input.abandoned) ? input.abandoned : [];
   if (
     Object.keys(input).sort().join(',') !== 'abandoned,before,goal,phase,quote,version' ||
-    (input.version !== 1 && input.version !== 2) ||
+    input.version !== 2 ||
     !['pending', 'abandoned'].includes(input.phase) ||
     ![input.before, input.goal, input.quote].every(isDigest) ||
     !Array.isArray(input.abandoned) ||
     entries.length > TOMBSTONES ||
-    entries.some((entry) => !isDigest(entry.set) || !Number.isSafeInteger(entry.at) || Number(entry.at) < 0) ||
+    entries.some(
+      (entry) =>
+        !entry ||
+        typeof entry !== 'object' ||
+        Object.keys(entry).sort().join(',') !== 'at,set' ||
+        !isDigest(entry.set) ||
+        !Number.isSafeInteger(entry.at) ||
+        entry.at < 0,
+    ) ||
     new Set(entries.map((entry) => entry.set)).size !== entries.length
   )
     throw new Error('Invalid cart recovery state');
-  return structuredClone({ ...input, version: 2, abandoned: entries as CartTombstone[] });
+  return structuredClone(input);
 }
 export type CartMutationJournal = {
-  readUnresolved(): boolean;
-  writeUnresolved(value: boolean): void;
-  readIntent?(): unknown;
-  writeIntent?(value: CartMutationIntent | null): void;
+  readIntent(): unknown;
+  writeIntent(value: CartMutationIntent | null): void;
 };
 const digest = async (value: string) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), (v) =>
@@ -280,20 +274,11 @@ export function createAjaxCartAdapter({
   // Shopify.routes.root is a same-origin locale path, never a remote URL.
   if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(root)) throw new Error('Invalid locale cart root');
   let applying = false;
-  let unresolved = false;
   let intent: CartMutationIntent | null = null;
-  function loadIntent() {
-    if (!journal?.readIntent) return intent;
-    const stored = journal.readIntent();
-    const value = parseCartMutationIntent(stored, now());
-    if (value && (stored as { version?: unknown }).version !== value.version) saveIntent(value);
-    return value;
-  }
+  const loadIntent = () => (journal ? parseCartMutationIntent(journal.readIntent()) : intent);
   function saveIntent(value: CartMutationIntent | null) {
-    journal?.writeIntent?.(value);
-    journal?.writeUnresolved(value !== null);
+    journal?.writeIntent(value);
     intent = value;
-    unresolved = value !== null;
   }
   function settle(value: CartMutationIntent) {
     saveIntent(value.abandoned[0] ? { ...value, phase: 'abandoned', quote: value.abandoned[0].set } : null);
@@ -306,9 +291,7 @@ export function createAjaxCartAdapter({
     const sets = await observedSets(cart);
     const time = now();
     return list.filter(
-      (entry) =>
-        (entry.set === LEGACY_SET ? cart.customized.length > 0 : sets.has(entry.set)) ||
-        (time - entry.at < TOMBSTONE_LIFETIME_MS && !retired.has(entry.set)),
+      (entry) => sets.has(entry.set) || (time - entry.at < TOMBSTONE_LIFETIME_MS && !retired.has(entry.set)),
     );
   }
   async function request(path: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -417,7 +400,7 @@ export function createAjaxCartAdapter({
     });
     const written = <T extends CartProperty>(signed: Record<string, T>) => withLabel(signed, labels.get(signed[LINE]));
     if (
-      buyerCartCapacityExceeded(BUYER_CART_CAPACITY, [{ variants: desired }]) ||
+      buyerCartCapacityExceeded([{ variants: desired }]) ||
       desired.some(
         (bucket) =>
           !Number.isSafeInteger(bucket.quantity) ||
@@ -481,20 +464,15 @@ export function createAjaxCartAdapter({
       let abandoned = prior?.abandoned ?? [];
       const tombstone = (set: string) =>
         abandoned.some((entry) => entry.set === set) ? abandoned : [...abandoned, { set, at: now() }];
-      if (prior?.phase === 'pending' || ((unresolved || journal?.readUnresolved()) && !prior)) {
+      if (prior?.phase === 'pending') {
         if (!repair) return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };
-        if (prior && prior.quote !== LEGACY_SET) abandoned = tombstone(prior.quote);
-        // A legacy boolean has no carrier identity: only a later explicit repair that sees no
-        // customized line clears it.
-        if (!prior) abandoned = tombstone(LEGACY_SET);
+        if (prior.quote !== NO_SET) abandoned = tombstone(prior.quote);
       }
       if (!repair && prior?.phase === 'abandoned') {
         const carrierHashes = await observedSets(current);
         if (
           !abandoned.length ||
-          abandoned.some(
-            (entry) => entry.set === LEGACY_SET || entry.set === quoteDigest || carrierHashes.has(entry.set),
-          ) ||
+          abandoned.some((entry) => entry.set === quoteDigest || carrierHashes.has(entry.set)) ||
           abandoned.length >= TOMBSTONES
         )
           return { status: 'review_required', cart: current, reason: 'mutation_unresolved' };

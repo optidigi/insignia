@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   INCLUDED_PRODUCTS,
   MAX_INCLUDED_PRODUCTS,
+  PLAN_RULES,
   type StoreSwitches,
   SWITCHABLE_FEATURES,
   type SwitchableFeature,
@@ -59,7 +60,7 @@ export type PlanFeaturePolicy = {
   planHandle: string;
   policyId: string;
   features: readonly string[];
-  /** Left out: no limit. */
+  /** A plan without a limit says so with the feature `UNLIMITED_PRODUCTS` instead. */
   includedProducts?: number;
   /** The plan's name in Billing and its monthly price in USD, such as "49.99". */
   name?: string;
@@ -89,11 +90,8 @@ export type EntitlementProjection = {
   sourceApiVersion: string | null;
 };
 
-/** `m5.one-product` means a limit of one. It stays on Free while an older server, which reads its absence
- * as "no limit", may run again. */
-function planIncludedProducts(plan: PlanGrant): number | null {
-  return plan.includedProducts ?? (plan.features.includes('m5.one-product') ? 1 : null);
-}
+/** A feature, because rollback servers refuse a policy with a field or value that they don't know. */
+const UNLIMITED_PRODUCTS = 'm5.unlimited-products';
 type PlanGrant = Pick<PlanFeaturePolicy, 'features' | 'includedProducts'>;
 
 /** The switchable features of a plan in `store_plans`, for where the deployed policy isn't configured. A test compares it
@@ -101,7 +99,7 @@ type PlanGrant = Pick<PlanFeaturePolicy, 'features' | 'includedProducts'>;
 export const PLAN_FEATURES: Record<Exclude<UsagePlan, 'none'>, readonly string[]> = {
   free: [],
   standard: [],
-  pro: ['m5.logo-later', 'm5.production-tools'],
+  pro: [PLAN_RULES.logoLater, 'm5.production-tools'],
 };
 
 // The policy has no name of its own for copying a setup.
@@ -175,53 +173,64 @@ export function grantedAccess(
       ...plan.features.filter((feature) => !(SWITCHABLE_FEATURES as readonly string[]).includes(feature)),
       ...SWITCHABLE_FEATURES.filter((feature) => decideFeature(plan, switches, feature, at).allowed),
     ],
-    includedProducts: products && !exceptionEnded(products, at) ? products.places : planIncludedProducts(plan),
+    includedProducts: products && !exceptionEnded(products, at) ? products.places : (plan.includedProducts ?? null),
   };
 }
 
-export function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean {
-  if (
-    !config ||
-    !config.policyVersion ||
-    !Number.isSafeInteger(config.maxAgeMs) ||
-    config.maxAgeMs <= 0 ||
-    config.maxAgeMs > 5 * 60 * 1000 ||
-    !Array.isArray(config.plans)
-  )
-    return false;
-  const handles = new Set<string>();
-  const ids = new Set<string>();
-  for (const plan of config.plans) {
-    if (
-      !plan ||
-      !plan.planHandle ||
-      !plan.policyId ||
-      !Array.isArray(plan.features) ||
-      plan.features.some((feature: string) => !feature)
-    )
-      return false;
-    // A plan applies to every shop subscribed to its handle; the read is already bound to the shop.
-    if (plan.billing !== 'recurring-only' || 'usageHandle' in plan || 'includedUsage' in plan || 'shopId' in plan)
-      return false;
-    if (
-      plan.includedProducts !== undefined &&
-      (!Number.isSafeInteger(plan.includedProducts) ||
-        plan.includedProducts < 1 ||
-        plan.includedProducts > MAX_INCLUDED_PRODUCTS ||
-        (plan.features.includes('m5.one-product') && plan.includedProducts !== 1))
-    )
-      return false;
-    if (plan.name !== undefined && (typeof plan.name !== 'string' || !/^\S.{0,59}$/.test(plan.name))) return false;
-    if (
-      plan.monthlyAmount !== undefined &&
-      (typeof plan.monthlyAmount !== 'string' || !/^(?:0|[1-9][0-9]{0,5})\.[0-9]{2}$/.test(plan.monthlyAmount))
-    )
-      return false;
-    if (handles.has(plan.planHandle) || ids.has(plan.policyId)) return false;
-    handles.add(plan.planHandle);
-    ids.add(plan.policyId);
-  }
-  return true;
+const named = (value: unknown) => typeof value === 'string' && /^[^\p{Cc}]{1,128}$/u.test(value);
+function exact(value: unknown, required: readonly string[], optional: readonly string[] = []) {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    required.every((key) => Object.hasOwn(value, key)) &&
+    Object.keys(value).every((key) => required.includes(key) || optional.includes(key))
+  );
+}
+/** A plan applies to every shop subscribed to its handle; the read is already bound to the shop. */
+function validPlan(plan: PlanFeaturePolicy): boolean {
+  const { includedProducts, name, monthlyAmount } = plan;
+  return (
+    plan.billing === 'recurring-only' &&
+    named(plan.planHandle) &&
+    named(plan.policyId) &&
+    Array.isArray(plan.features) &&
+    plan.features.length <= 32 &&
+    plan.features.every(named) &&
+    (plan.features.includes(UNLIMITED_PRODUCTS)
+      ? includedProducts === undefined
+      : Number.isSafeInteger(includedProducts) &&
+        Number(includedProducts) >= 1 &&
+        Number(includedProducts) <= MAX_INCLUDED_PRODUCTS) &&
+    (name === undefined || (typeof name === 'string' && /^\S.{0,59}$/.test(name))) &&
+    (monthlyAmount === undefined ||
+      (typeof monthlyAmount === 'string' && /^(?:0|[1-9][0-9]{0,5})\.[0-9]{2}$/.test(monthlyAmount)))
+  );
+}
+function validEntitlementPolicy(config: EntitlementPolicyConfig): boolean {
+  return (
+    exact(config, ['policyVersion', 'maxAgeMs', 'plans']) &&
+    named(config.policyVersion) &&
+    Number.isSafeInteger(config.maxAgeMs) &&
+    config.maxAgeMs > 0 &&
+    config.maxAgeMs <= 5 * 60 * 1000 &&
+    Array.isArray(config.plans) &&
+    config.plans.length >= 1 &&
+    config.plans.length <= 8 &&
+    config.plans.every(
+      (plan) =>
+        exact(plan, ['billing', 'planHandle', 'policyId', 'features'], ['includedProducts', 'name', 'monthlyAmount']) &&
+        validPlan(plan),
+    ) &&
+    new Set(config.plans.map(({ planHandle }) => planHandle)).size === config.plans.length &&
+    new Set(config.plans.map(({ policyId }) => policyId)).size === config.plans.length
+  );
+}
+/** `INSIGNIA_M5_ENTITLEMENT_POLICY_JSON`, the same for the admin and the buyer. */
+export function parseEntitlementPolicy(text: string): EntitlementPolicyConfig {
+  const config = text.length <= 16384 ? (JSON.parse(text) as EntitlementPolicyConfig) : null;
+  if (!config || !validEntitlementPolicy(config)) throw new Error('Invalid entitlement policy configuration');
+  return config;
 }
 export function projectEntitlement(
   snapshot: ProviderSubscriptionSnapshot | null,

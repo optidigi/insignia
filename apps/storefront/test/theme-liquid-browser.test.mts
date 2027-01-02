@@ -9,6 +9,7 @@ import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import {
+  cartAnswer,
   createStorefrontTestServer,
   eligibilityAnswer,
   lineCarriers,
@@ -1676,22 +1677,12 @@ test('an expired offer renews in one click at the edited cart quantity and other
     };
     await page.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) =>
       outcome === 'other-session'
-        ? route.fulfill({
-            status: 409,
-            json: {
-              code: 'REVIEW_REQUIRED',
-              message: 'Review',
-              requestId: 'r',
-              details: { reason: 'NOT_OWNED_EXPIRED' },
-            },
-          })
+        ? route.fulfill({ json: cartAnswer(route.request().postDataJSON().lines, []) })
         : route.fulfill({
-            json: {
-              groups: [group],
+            json: cartAnswer(route.request().postDataJSON().lines, [group], {
               quoteId,
-              repairRequired: true,
               renewable: outcome !== 'not-renewable',
-            },
+            }),
           }),
     );
     let answer = () => {};
@@ -1874,7 +1865,9 @@ async function expiredCart(t: TestContext, { split = false, session = true, acti
   });
   await context.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) => {
     const expired = shop.items.some(({ properties }) => properties._insignia_line_v3 === old);
-    return route.fulfill({ json: { groups: [group], quoteId, repairRequired: expired, renewable: expired } });
+    return route.fulfill({
+      json: cartAnswer(route.request().postDataJSON().lines, [group], { quoteId, renewable: expired }),
+    });
   });
   await context.route(`**/apps/insignia/v1/quotes/${quoteId}/renew`, async (route) => {
     shop.renewals++;
@@ -2315,7 +2308,7 @@ test('a product Shopify reports sold out keeps Customise visible but disabled wi
     // Only the context check, which this storefront does not refuse; activation prepares nothing.
     assert.deepEqual(
       configReads.map((url) => new URL(url).search),
-      ['?productId=111&limits=1&country=US&marketId=42'],
+      ['?productId=111&country=US&marketId=42'],
     );
     // The purchase controls stay replaced: the native button would only offer the same sold-out state.
     assert.equal(await page.locator('button[name=add]').isVisible(), false);

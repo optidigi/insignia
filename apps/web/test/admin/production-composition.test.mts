@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { PLAN_RULES } from '@insignia/contracts';
 import { createDurableCore, createSignerKeyStore } from '@insignia/database';
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { build } from 'esbuild';
@@ -342,16 +343,9 @@ test('the production composition publishes only for a store that has the release
           planHandle: 'plan.m5',
           billing: 'recurring-only',
           policyId: 'synthetic-plan',
-          features: ['base', 'required', 'logo', 'options', 'pricing'],
+          features: [...Object.values(PLAN_RULES), 'm5.unlimited-products'],
         },
       ],
-    };
-    const features = {
-      base: 'base',
-      required: 'required',
-      logoLater: 'logo',
-      options: 'options',
-      pricing: 'pricing',
     };
     const compose = () =>
       createProductionAdminServices(
@@ -365,7 +359,6 @@ test('the production composition publishes only for a store that has the release
           INSIGNIA_PARTNER_ORGANIZATION_ID: '12345',
           INSIGNIA_PARTNER_ACCESS_TOKEN: 'synthetic-partner-grant',
           INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify(policy),
-          INSIGNIA_M5_FEATURES_JSON: JSON.stringify(features),
           INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED: '1',
           ARTWORK_STORAGE_PROFILE: previewProfile,
           ARTWORK_R2_ENDPOINT: 'http://127.0.0.1:1',

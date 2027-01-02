@@ -333,7 +333,7 @@ test('a store page shows a draft only when all of it is what the app sends', () 
   const photo = (type = 'image/png', size = 10) => new Blob([new Uint8Array(size)], { type });
   const message = (imageUrl = uploaded) => ({
     type: 'insignia:draft-preview:data',
-    notice: 'Preview of your draft.',
+    notice: 'This is a preview.',
     photos: [{ url: uploaded, file: photo() }],
     product: {
       id: 'gid://shopify/Product/111',

@@ -5,7 +5,6 @@ import type { Artwork, Print } from '../../src/model';
 import type { DesignerPorts } from '../../src/runtime';
 import '../../src/style.css';
 import '../../src/theme.css';
-import '../../src/polish.css';
 
 const photos = (color: string) => ({
   front: `https://photos.test/${color}-front.png`,

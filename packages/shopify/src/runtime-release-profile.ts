@@ -40,14 +40,7 @@ export interface FunctionBuild {
   readonly transform: { readonly inputQuerySha256: string };
   readonly validation: { readonly inputQuerySha256: string };
 }
-/** Refuses customized items of a product whose customization was taken off, and a line without a signed base price. */
-const NO_MARKET_BUILD: FunctionBuild = Object.freeze({
-  sourceCommit: 'f1e6813cfb70feebec850fe53e93e1a5c87144c8',
-  apiVersion: '2026-10',
-  transform: { inputQuerySha256: 'ea82c73f6d7471e7f509774786e06ce5eda11b6448ea3a8d6fdf77070e6e9471' },
-  validation: { inputQuerySha256: 'ea207f0d01972648defc43053150516e455a46653f1f5df005c9821f6baf7c74' },
-});
-/** Takes 64 customized lines of 500,000 pieces each; earlier builds take 32 lines and 10,000 pieces in the cart. */
+/** Takes 64 customized lines of 500,000 pieces each, for companies too. The server signs for no build that takes less. */
 const LARGER_ORDERS_BUILD: FunctionBuild = Object.freeze({
   sourceCommit: '4cfe9c8d46dba107539ed5ab331c8d707e0bf06d',
   apiVersion: '2026-10',
@@ -60,46 +53,21 @@ interface ReleaseProfileEntry {
   readonly activeVersionRef: string;
   readonly functions: FunctionBuild;
   readonly app: ShopifyAppIdentity;
-  /** Highest header flags its Functions read, so the server may sign them; older Functions refuse such a cart. */
-  readonly maxLineFlags: 1 | 3;
-  /** Most customized lines that its Functions read. The server refuses a larger cart, and shows shoppers this limit and
-   * the limit on pieces that belongs to it (`releaseCartCapacity`). */
-  readonly maxLines: 32 | 64;
 }
-/** Production's running release, its next one and its rollback if this server can sign for it, and the test app's
- * newest. To add one, follow deployment/m5-runtime/README.md, "Adding a release profile". */
+/** Production's running release, its next one and its rollback, and the test app's newest while a server runs it. To add
+ * one, follow deployment/m5-runtime/README.md, "Adding a release profile". */
 const entries = [
+  {
+    name: 'prod-release61-a981ec28-20270102',
+    activeVersionRef: '1321031106561',
+    functions: LARGER_ORDERS_BUILD,
+    app: SHOPIFY_APPS.production,
+  },
   {
     name: 'prod-release55-f5de6c5c-20270101',
     activeVersionRef: '1320695103489',
     functions: LARGER_ORDERS_BUILD,
     app: SHOPIFY_APPS.production,
-    maxLineFlags: 3,
-    maxLines: 64,
-  },
-  {
-    name: 'prod-release47-15a81e94-20270101',
-    activeVersionRef: '1320150761473',
-    functions: LARGER_ORDERS_BUILD,
-    app: SHOPIFY_APPS.production,
-    maxLineFlags: 3,
-    maxLines: 64,
-  },
-  {
-    name: 'prod-release37-c8f1665a-20261230',
-    activeVersionRef: '1318411436033',
-    functions: NO_MARKET_BUILD,
-    app: SHOPIFY_APPS.production,
-    maxLineFlags: 3,
-    maxLines: 32,
-  },
-  {
-    name: 'staging-insignia-staging-30-ad59f28f',
-    activeVersionRef: '1313831059457',
-    functions: NO_MARKET_BUILD,
-    app: SHOPIFY_APPS.staging,
-    maxLineFlags: 3,
-    maxLines: 32,
   },
 ] as const satisfies readonly ReleaseProfileEntry[];
 export type RuntimeReleaseProfileName = (typeof entries)[number]['name'];

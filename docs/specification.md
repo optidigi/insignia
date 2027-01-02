@@ -215,7 +215,7 @@ A customer who buys for a company pays the company's own garment price from Shop
 
 - **The Functions decide.** A set is signed for one company location, or for buyers without one, and is refused for anyone else ([company prices](architecture/CART-LINE-V3.md#company-prices)).
 - **The server** asks Shopify for the price at the location the storefront names. That name proves nothing, so the storefront also sends the garment prices the page showed, and the server quotes only when they equal Shopify's exactly. Otherwise it refuses without saying why. A right guess is confirmed, so a session gets at most 20 refusals ([limits](#82-state-model)).
-- **The storefront** gets `company-location` from the theme's Liquid, never who the customer or company is. The prices come from Shopify's `/products/<handle>.js` in the company's own session. The configuration names the handle only when the page asks for it (`company=1`) and the release profile's `maxLineFlags` is 3.
+- **The storefront** gets `company-location` from the theme's Liquid, never who the customer or company is. The prices come from Shopify's `/products/<handle>.js` in the company's own session. The configuration names the handle only when the page asks for it (`company=1`).
 - **Refused:** a product with volume prices or a quantity rule for that company, a product outside its catalog, and every product while the handle is missing. Customize then explains it in its own sentence, before any session; Settings doesn't offer that sentence for editing. The product editor doesn't name this limit. When such a product is already in the cart, the Designer names it as the item to remove, because the whole cart is signed together.
 - **Cart.** Items signed for another location, or added before logging in as a company, need a review, which signs them at the right prices. They are never renewed.
 - **Limits.** Shopify's page gives hundredths, so a company price with a third decimal counts as shown when it is less than one hundredth away; quote and checkout use the exact price. A product sold only to companies stays unavailable, because the stock check asks as a visitor.
@@ -614,7 +614,7 @@ The product form is read by what themes have in common: `form[action*="/cart/add
 
 **Sold out in Quantities.** A choice says **Sold out** only when Shopify reports the variant unavailable for the whole store. One that only the theme reports as unavailable may just not be offered in this Market: it shows a dash, or "Unavailable" in the short list. A combination that doesn't exist shows a dash.
 
-**Cart limit in Quantities.** A cart holds 64 customized lines ([32 with earlier Functions](architecture/CART-LINE-V3.md#limits)), and each option with a quantity is one. Over that, Quantities says what there is too much of and how many fields to clear, counting the designs already in the cart. It says colors, sizes or both when only those differ between the filled fields, options for anything else, and that the cart is full when this product alone would fit. It never blocks a step. One option takes at most 500,000 pieces, typed with or without the thousands separators of the page's language.
+**Cart limit in Quantities.** A cart holds 64 customized lines ([limits](architecture/CART-LINE-V3.md#limits)), and each option with a quantity is one. Over that, Quantities says what there is too much of and how many fields to clear, counting the designs already in the cart. It says colors, sizes or both when only those differ between the filled fields, options for anything else, and that the cart is full when this product alone would fit. It never blocks a step. One option takes at most 500,000 pieces, typed with or without the thousands separators of the page's language.
 
 **Printed size.** When the product was measured, the Designer shows the printed size of the buyer's artwork ("30 × 18 cm"), or "Up to 30 × 24 cm" without artwork. It is the same calculation as the production sheet (`@insignia/visualizer/fit`), rounded to half a centimetre; "Up to" rounds down. A size below half a centimetre and a product that wasn't measured show nothing.
 
@@ -693,7 +693,7 @@ A session is an unguessable value for one shop and its own designs. The server s
 | POST `/v1/quote-proposals` | All customized items of the cart → a quote with its hash, amounts and end |
 | POST `/v1/quote-proposals/:id/accept` | The hash and an idempotency key → the accepted quote and the signed lines |
 | POST `/v1/quotes/:id/renew` | New signatures for the original accepted request in the current country, or 409 `REVIEW_REQUIRED`. The storefront puts them on the cart's current lines and quantities |
-| POST `/v1/cart-state` | Whether the signed lines in the cart need repair (expired, invalid, more than one set) and whether they can be renewed. With `?items=1` an answer per line ([below](#cart-items-that-cant-stay)). The cart page offers Renew only when this answer says so |
+| POST `/v1/cart-state` | An answer per signed line in the cart ([below](#cart-items-that-cant-stay)) and whether the cart can be renewed. The cart page offers Renew only when this answer says so |
 | POST `/v1/cart-applications/:id/confirm` | What the cart holds after a change. Never proof of payment |
 
 **Uploads.** The client lets an upload run as long as it makes progress. It tries one that stalled for 20 seconds or dropped again, three attempts in all; a refusal is final. It also repeats its requests to Insignia after no answer, a 5xx or `BUSY`, three attempts in all. Asking for an upload address has no idempotency key and counts toward the limits, so without an answer it is repeated only once.
@@ -705,7 +705,6 @@ Shopify's app proxy replaces every 5xx with a bare 500, while 4xx answers pass t
 | Condition | Status | `code` |
 |---|---|---|
 | Product published again, price or selection changed, sold out | 409 | `REVIEW_REQUIRED`; with `acceptanceOutcome: "declined"` after a stored refusal |
-| `cart-state`: this session doesn't own the line's set, or can't read it as its own anymore | 409 | `REVIEW_REQUIRED`, reason `NOT_OWNED`, or `NOT_OWNED_EXPIRED` when checkout certainly refuses the line: another generation or epoch, an unknown, revoked or closed key, or its last day has passed in the shop's time zone. It never says whether the set exists |
 | Unknown country, Market ID or currency, or no exchange rate ([§4.1](#41-decoration-prices-in-another-currency)) | 422 | `UNSUPPORTED_MARKET` |
 | Artwork expired, refused, or not usable for as long as the quote | 409 | `ARTWORK_EXPIRED` |
 | Position not allowed, or outside the movement area of a chosen variant | 422 | `POSITION_INVALID` |
