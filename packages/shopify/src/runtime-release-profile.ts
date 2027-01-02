@@ -58,14 +58,14 @@ interface ReleaseProfileEntry {
  * one, follow deployment/m5-runtime/README.md, "Adding a release profile". */
 const entries = [
   {
-    name: 'prod-release55-f5de6c5c-20270101',
-    activeVersionRef: '1320695103489',
+    name: 'prod-release61-a981ec28-20270102',
+    activeVersionRef: '1321031106561',
     functions: LARGER_ORDERS_BUILD,
     app: SHOPIFY_APPS.production,
   },
   {
-    name: 'prod-release47-15a81e94-20270101',
-    activeVersionRef: '1320150761473',
+    name: 'prod-release55-f5de6c5c-20270101',
+    activeVersionRef: '1320695103489',
     functions: LARGER_ORDERS_BUILD,
     app: SHOPIFY_APPS.production,
   },
