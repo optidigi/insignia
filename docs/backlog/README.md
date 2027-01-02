@@ -20,7 +20,7 @@ From the first real merchant on, a new Shopify version must first be tried with 
 Built: 64 customized lines of 500,000 pieces each ([limits](../architecture/CART-LINE-V3.md#limits)). Open:
 
 - **Two leftovers of the earlier limits** (32 lines, 10,000 pieces):
-  - Once releases 47 and 55 are neither running nor the rollback, stop answering `limits=1` with `cartCapacity` in the buyer configuration. Without that answer their Designer takes only 32 lines.
+  - Once releases 47 and 55 are neither running nor the rollback, stop answering `limits=1` with `cartCapacity` in the buyer configuration, and then take the field out of `BuyerConfigSchema`. Until then the server needs both: it checks its own answer, and without the field every page of these releases gets a 503. Without the answer their Designer takes only 32 lines.
   - `maxBuckets`, `maxPhysicalQuantity` and `allowNoMarket` in the published configuration. Every server compares a store's copy byte for byte before it signs. So first release a server that accepts both forms. Once every rollback server does too, leave them out and publish every store's copy again.
 - **A draft with 65 filled-in fields or 500,001 pieces isn't saved.** The shopper sees the limit, not that.
 - **After an interrupted Add to cart, the cart holds the old and the new set.** An exact answer needs a signal from the server.

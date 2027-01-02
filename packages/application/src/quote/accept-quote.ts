@@ -239,7 +239,6 @@ export interface QuoteAuthorityPorts {
   };
   authorization: CartAuthorizationPort;
   store: QuoteAcceptanceStore;
-  /** What the active release's Functions accept. */
 }
 
 function requireTenant(value: ActiveQuoteTenant | null, request: QuoteRequest): ActiveQuoteTenant {

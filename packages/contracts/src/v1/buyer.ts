@@ -205,6 +205,8 @@ export const BuyerConfigSchema = z.strictObject({
     .optional(),
   geometry: z.unknown(),
   imageUrls: z.record(z.string().max(128), z.url().max(4096)),
+  /** Only with `limits=1`, which the pages of releases 47 and 55 send: without an answer they take 32 lines. */
+  cartCapacity: z.strictObject({ variants: z.int(), quantity: z.int(), cartLines: z.int() }).optional(),
   ready: z.boolean(),
 });
 export const BuyerSessionSchema = z.strictObject({
