@@ -398,7 +398,6 @@
     "copySetupToProducts": "Einrichtung auf Produkte kopieren",
     "copySetupToProductsProOnly": "Einrichtung auf Produkte kopieren (Insignia Pro)",
     "discardChanges": "Änderungen verwerfen",
-    "saveDraft": "Entwurf speichern",
     "undo": "Rückgängig",
     "redo": "Wiederholen",
     "editorPanels": "Editorbereiche",
@@ -451,8 +450,6 @@
     "viewName": "Name der Ansicht",
     "shownToCustomersForExampleFrontOrBack": "Die Kundschaft sieht diesen Namen genau so. Zum Beispiel: Vorderseite oder Rückseite.",
     "removeView": "Ansicht entfernen",
-    "publishPreview": "Vorschau veröffentlichen",
-    "localPreviewOnlyShopifyIsnTUpdated": "Nur lokale Vorschau. Shopify wird nicht aktualisiert.",
     "discardChanges2": "Änderungen verwerfen?",
     "yourChangesSinceTheLastSaveWillBeLost": "Ihre Änderungen seit dem letzten Speichern gehen verloren.",
     "leaveWithoutSaving": "Ohne Speichern verlassen?",
@@ -554,9 +551,6 @@
       "geometryInputBeforeSelection": "Geben Sie eine Position oder Größe ein, bevor Sie die Auswahl ändern.",
       "geometryInputRequired": "Geben Sie eine Position oder Größe ein.",
       "invalidSetup": "Prüfen Sie die markierten Einstellungen, bevor Sie speichern.",
-      "storageSaveFailed": "Ihr Browser konnte diesen Entwurf nicht speichern. Lassen Sie diese Seite geöffnet und versuchen Sie es erneut.",
-      "draftSaved": "Entwurf in diesem Browser-Tab gespeichert.",
-      "publishSucceeded": "In der Vorschau veröffentlicht. Ihr Shopify-Shop wurde nicht geändert.",
       "changesDiscarded": "Änderungen verworfen.",
       "positionReverted": "Positionseingabe zurückgesetzt.",
       "placementCopied": "Veredelungsposition mit ihren Einstellungen kopiert. Prüfen Sie die Ausrichtung in dieser Ansicht."
@@ -597,7 +591,6 @@
     "priceForSize": "Preis für {{sizeName}}",
     "setPricesForEachSize": "Legen Sie die Preise für jede Veredelungsgröße fest.",
     "status": {
-      "previewPublished": "Vorschau veröffentlicht",
       "draftChanges": "Neuer Entwurf",
       "draft": "Entwurf"
     },
@@ -678,10 +671,6 @@
     "publishHeadings": {
       "finishSetup": "Schließen Sie die Einrichtung vor der Veröffentlichung ab",
       "publishSetup": "Personalisierung veröffentlichen?"
-    },
-    "publishQuestions": {
-      "replacePublishedPreview": "Die veröffentlichte Vorschau durch diese Einrichtung ersetzen? Spätere Änderungen bleiben bis zur Veröffentlichung im Entwurf.",
-      "publishPreview": "Diese Einrichtung als Vorschau veröffentlichen? Spätere Änderungen bleiben bis zur Veröffentlichung im Entwurf."
     },
     "removeDialog": {
       "viewHeading": "Ansicht entfernen?",

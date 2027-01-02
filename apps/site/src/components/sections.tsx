@@ -1,4 +1,6 @@
 import type { SiteProperties } from '@insignia/contracts';
+import { ARTWORK_MAX_MIB } from '@insignia/contracts/artwork-file';
+import { LIST_PRICES } from '@insignia/contracts/list-prices';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { report } from '../statistics/report';
 import { type SectionProps, Shirt } from './artwork';
@@ -207,13 +209,15 @@ function Plans({ t }: { t: Translate }) {
   const unlimited = t('No limit', 'Geen limiet');
   const later = t('Artwork after checkout', 'Ontwerp na het afrekenen');
   const everyPlan = [true, true, true];
+  const maxFile = `${ARTWORK_MAX_MIB} MB`;
+  const price = (plan: keyof typeof LIST_PRICES) => t(LIST_PRICES[plan], LIST_PRICES[plan].replace('.', ','));
   const groups: [heading: string, rows: [label: string, perPlan: (string | boolean)[]][]][] = [
     [
       t('For shoppers', 'Voor klanten'),
       [
         [t('Live preview', 'Live voorbeeld'), everyPlan],
         [t('Move artwork', 'Ontwerp verschuiven'), everyPlan],
-        ['Uploads (SVG, PNG, JPEG)', ['20 MB', '20 MB', '20 MB']],
+        ['Uploads (SVG, PNG, JPEG)', [maxFile, maxFile, maxFile]],
         [t('Low resolution warning', 'Waarschuwing bij lage resolutie'), everyPlan],
         [t('Quantities per size and colour', 'Aantallen per maat en kleur'), everyPlan],
         [t('Edit from cart', 'Aanpassen vanuit winkelwagen'), everyPlan],
@@ -255,7 +259,7 @@ function Plans({ t }: { t: Translate }) {
       ],
     ],
     [
-      t('49.99', '49,99'),
+      price('standard'),
       t('Offer it across your catalogue.', 'Personaliseer je hele assortiment.'),
       [
         t('Everything in Free', 'Alles van Free'),
@@ -264,7 +268,7 @@ function Plans({ t }: { t: Translate }) {
       ],
     ],
     [
-      t('69.99', '69,99'),
+      price('pro'),
       t('Process orders in batches.', 'Verwerk bestellingen in groepen.'),
       [
         t('Everything in Standard', 'Alles van Standard'),
@@ -422,8 +426,8 @@ export function Sections(props: SectionProps & SetupProps) {
       'files',
       t('Which files can shoppers upload?', 'Welke bestanden kunnen klanten uploaden?'),
       t(
-        'SVG, PNG and JPEG files up to 20 MB. If you’ve measured the product photo, shoppers see a warning when the resolution of a PNG or JPEG is low for the size they chose.',
-        'SVG-, PNG- en JPEG-bestanden tot 20 MB. Heb je de productfoto opgemeten, dan krijgen klanten een waarschuwing als de resolutie van een PNG of JPEG te laag is voor het gekozen formaat.',
+        `SVG, PNG and JPEG files up to ${ARTWORK_MAX_MIB} MB. If you’ve measured the product photo, shoppers see a warning when the resolution of a PNG or JPEG is low for the size they chose.`,
+        `SVG-, PNG- en JPEG-bestanden tot ${ARTWORK_MAX_MIB} MB. Heb je de productfoto opgemeten, dan krijgen klanten een waarschuwing als de resolutie van een PNG of JPEG te laag is voor het gekozen formaat.`,
       ),
     ],
     [

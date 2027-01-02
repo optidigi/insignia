@@ -145,6 +145,7 @@ function sceneFor(
     return {
       ...scene,
       placements: task === 'draw' ? placements.map((area) => ({ ...area, selected: false })) : placements,
+      ...(scene.artwork && selectedId ? { artworks: [{ placementId: selectedId, ...scene.artwork }] } : {}),
     };
   } catch {
     return { version: 1, status: 'missing-geometry', placements: [] };

@@ -28,12 +28,6 @@ export interface CustomerTranslationsStoragePort {
   remove(): void | Promise<void>;
 }
 
-interface CustomerTranslationsStorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
-
 type CustomerTranslationsOverlayValidator = (value: unknown) => CustomerWordingValidation;
 
 type CustomerTranslationsSnapshot = CustomerTranslationsState & {
@@ -66,53 +60,6 @@ export type CustomerTranslationsWorkflow = {
   clearInvalidStorage(confirmed: boolean): Promise<boolean>;
   dispose(): void;
 };
-
-const customerTranslationsStorageKey = (shop: unknown): string | null => {
-  const domain = customerTranslationShopDomain(shop);
-  return domain ? `insignia:customer-translations:v1:${domain}` : null;
-};
-
-class CustomerTranslationsMalformedStorageError extends Error {
-  constructor() {
-    super('Stored customer translations are not valid JSON.');
-    this.name = 'CustomerTranslationsMalformedStorageError';
-  }
-}
-
-function createCustomerTranslationsStoragePort(
-  shop: unknown,
-  storage: CustomerTranslationsStorageLike,
-): CustomerTranslationsStoragePort | null {
-  const key = customerTranslationsStorageKey(shop);
-  if (!key) return null;
-  return {
-    read() {
-      const raw = storage.getItem(key);
-      if (raw === null) return null;
-      try {
-        return JSON.parse(raw) as unknown;
-      } catch {
-        throw new CustomerTranslationsMalformedStorageError();
-      }
-    },
-    write(record) {
-      storage.setItem(key, JSON.stringify(record));
-    },
-    remove() {
-      storage.removeItem(key);
-    },
-  };
-}
-
-export function createBrowserCustomerTranslationsStorage(): CustomerTranslationsStoragePort | null {
-  if (typeof window === 'undefined') return null;
-  const shop = (window as unknown as { shopify?: { config?: { shop?: unknown } } }).shopify?.config?.shop;
-  try {
-    return createCustomerTranslationsStoragePort(shop, window.localStorage);
-  } catch {
-    return null;
-  }
-}
 
 const readFailure = (error: unknown): CustomerTranslationsLoadError =>
   isShopifyBusy(error) ? 'busy' : lacksProductAccess(error) ? 'forbidden' : 'storage-read-failed';
@@ -208,9 +155,7 @@ export function createCustomerTranslationsWorkflow(
       return !disposed && state.phase === 'ready';
     } catch (error) {
       const reason: CustomerTranslationsLoadError =
-        error instanceof CustomerTranslationsMalformedStorageError || error instanceof InvalidJsonError
-          ? 'invalid-record'
-          : readFailure(error);
+        error instanceof InvalidJsonError ? 'invalid-record' : readFailure(error);
       dispatch({ type: 'load-failed', request, reason });
       return false;
     }

@@ -1,3 +1,4 @@
+import { ARTWORK_MAX_MIB } from '@insignia/contracts/artwork-file';
 import { I, type Lang, pathsFor } from './navigation';
 
 export function Support({ lang }: { lang: Lang }) {
@@ -24,8 +25,8 @@ export function Support({ lang }: { lang: Lang }) {
       'frame',
       t('Artwork and print quality', 'Ontwerpbestanden en kwaliteit'),
       t(
-        'For store orders, use SVG, PNG or JPEG files up to 20 MB. If a PNG or JPEG shows a low resolution warning, try a larger original or choose a smaller print size.',
-        'Gebruik voor bestellingen SVG-, PNG- of JPEG-bestanden van maximaal 20 MB. Krijg je bij een PNG of JPEG een waarschuwing over de resolutie? Probeer een groter origineel of kies een kleiner formaat voor je ontwerp.',
+        `For store orders, use SVG, PNG or JPEG files up to ${ARTWORK_MAX_MIB} MB. If a PNG or JPEG shows a low resolution warning, try a larger original or choose a smaller print size.`,
+        `Gebruik voor bestellingen SVG-, PNG- of JPEG-bestanden van maximaal ${ARTWORK_MAX_MIB} MB. Krijg je bij een PNG of JPEG een waarschuwing over de resolutie? Probeer een groter origineel of kies een kleiner formaat voor je ontwerp.`,
       ),
       t(
         'The homepage demo uses PNG and JPEG files under 10 MB. Your demo file stays in your browser. In a store, Insignia checks uploaded artwork and keeps the original for production.',

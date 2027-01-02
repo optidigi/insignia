@@ -463,7 +463,6 @@
     "copySetupToProducts": "Copiar configuración a productos",
     "copySetupToProductsProOnly": "Copiar configuración a productos (Insignia Pro)",
     "discardChanges": "Descartar cambios",
-    "saveDraft": "Guardar borrador",
     "undo": "Deshacer",
     "redo": "Rehacer",
     "editorPanels": "Paneles del editor",
@@ -516,8 +515,6 @@
     "viewName": "Nombre de la vista",
     "shownToCustomersForExampleFrontOrBack": "Los clientes ven este nombre tal como está escrito. Por ejemplo: Frente o parte posterior.",
     "removeView": "Eliminar vista",
-    "publishPreview": "Publicar vista previa",
-    "localPreviewOnlyShopifyIsnTUpdated": "Solo es una vista previa local. Shopify no se actualiza.",
     "discardChanges2": "¿Descartar los cambios?",
     "yourChangesSinceTheLastSaveWillBeLost": "Se perderán los cambios realizados desde el último guardado.",
     "leaveWithoutSaving": "¿Salir sin guardar?",
@@ -625,9 +622,6 @@
       "geometryInputBeforeSelection": "Introduce una posición o tamaño antes de cambiar la selección.",
       "geometryInputRequired": "Introduce una posición o tamaño.",
       "invalidSetup": "Revisa los ajustes resaltados antes de guardar.",
-      "storageSaveFailed": "Tu navegador no pudo guardar este borrador. Mantén esta página abierta y vuelve a intentarlo.",
-      "draftSaved": "Borrador guardado en esta pestaña del navegador.",
-      "publishSucceeded": "Publicado en la vista previa. Tu tienda Shopify no ha cambiado.",
       "changesDiscarded": "Cambios descartados.",
       "positionReverted": "Se revirtió la posición introducida.",
       "placementCopied": "Zona de diseño copiada con sus ajustes. Revisa la alineación en esta vista."
@@ -668,7 +662,6 @@
     "priceForSize": "Precio de {{sizeName}}",
     "setPricesForEachSize": "Define los precios de cada tamaño del diseño.",
     "status": {
-      "previewPublished": "Vista previa publicada",
       "draftChanges": "Cambios en el borrador",
       "draft": "Borrador"
     },
@@ -752,10 +745,6 @@
     "publishHeadings": {
       "finishSetup": "Termina la configuración antes de publicar",
       "publishSetup": "¿Publicar la personalización?"
-    },
-    "publishQuestions": {
-      "replacePublishedPreview": "¿Reemplazar la vista previa publicada por esta configuración? Los cambios posteriores permanecerán en un borrador hasta que los publiques.",
-      "publishPreview": "¿Publicar esta configuración como vista previa? Los cambios posteriores permanecerán en un borrador hasta que los publiques."
     },
     "removeDialog": {
       "viewHeading": "¿Eliminar la vista?",

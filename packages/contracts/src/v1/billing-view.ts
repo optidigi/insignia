@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LIST_PRICES } from './list-prices.js';
 
 export const MAX_INCLUDED_PRODUCTS = 1000;
 
@@ -17,9 +18,6 @@ const includedPlan = z.strictObject({
   /** A chosen product is gone (deleted, or its customization taken off), so there is a place to choose for. */
   deleted: z.boolean(),
 });
-
-/** What the monthly plans cost in USD per 30 days, before any discount. */
-export const LIST_PRICES = { standard: '49.99', pro: '69.99' } as const;
 
 /** A display never grants new-action eligibility. */
 export const BillingViewSchema = z.strictObject({

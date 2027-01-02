@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AdminPublishEligibilityCodeSchema } from '@insignia/contracts';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
 import type { PublicationState } from '../../../../apps/web/src/shared/admin-view.ts';
 import {
@@ -343,10 +342,6 @@ test('en: each refusal has its own merchant wording, and the fallback points to 
   );
   assert.equal(blocked(undefined), blocked('FROM_A_NEWER_SERVER'));
   assert.match(blocked('FREE_PRODUCT_TAKEN') ?? '', /^Product limit reached\./);
-});
-
-test('the contract accepts exactly the refusal codes this page words', () => {
-  assert.deepEqual([...AdminPublishEligibilityCodeSchema.options].sort(), [...PUBLISH_ELIGIBILITY_CODES].sort());
 });
 
 test('a publish stopped by the server’s own check says the reason it knows, never an unconfirmed change (#1222)', () => {

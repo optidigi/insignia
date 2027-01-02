@@ -28,7 +28,6 @@
     "copySetupToProducts": "Configuratie naar producten kopiëren",
     "copySetupToProductsProOnly": "Configuratie naar producten kopiëren (Insignia Pro)",
     "discardChanges": "Wijzigingen verwerpen",
-    "saveDraft": "Concept opslaan",
     "undo": "Ongedaan maken",
     "redo": "Opnieuw uitvoeren",
     "editorPanels": "Editorpanelen",
@@ -81,8 +80,6 @@
     "viewName": "Naam van aanzicht",
     "shownToCustomersForExampleFrontOrBack": "Klanten zien deze naam precies zo, bijvoorbeeld Voorkant of Achterkant.",
     "removeView": "Aanzicht verwijderen",
-    "publishPreview": "Voorbeeld publiceren",
-    "localPreviewOnlyShopifyIsnTUpdated": "Alleen lokaal voorbeeld. Shopify is niet bijgewerkt.",
     "discardChanges2": "Wijzigingen verwerpen?",
     "yourChangesSinceTheLastSaveWillBeLost": "Wijzigingen sinds de laatste keer opslaan gaan verloren.",
     "leaveWithoutSaving": "Vertrekken zonder op te slaan?",
@@ -184,9 +181,6 @@
       "geometryInputBeforeSelection": "Voer een positie of formaat in voordat je een andere selectie maakt.",
       "geometryInputRequired": "Voer een positie of formaat in.",
       "invalidSetup": "Controleer de gemarkeerde instellingen voordat je opslaat.",
-      "storageSaveFailed": "Je browser kon dit concept niet opslaan. Houd deze pagina open en probeer het opnieuw.",
-      "draftSaved": "Concept opgeslagen in dit browsertabblad.",
-      "publishSucceeded": "Gepubliceerd in het voorbeeld. Je Shopify-winkel is niet gewijzigd.",
       "changesDiscarded": "Wijzigingen verworpen.",
       "positionReverted": "Positie-invoer ongedaan gemaakt.",
       "placementCopied": "Decoratieplek gekopieerd met de instellingen. Controleer de uitlijning in dit aanzicht."
@@ -227,7 +221,6 @@
     "priceForSize": "Prijs voor {{sizeName}}",
     "setPricesForEachSize": "Stel prijzen in voor elk decoratieformaat.",
     "status": {
-      "previewPublished": "Voorbeeld gepubliceerd",
       "draftChanges": "Nieuw concept",
       "draft": "Concept"
     },
@@ -308,10 +301,6 @@
     "publishHeadings": {
       "finishSetup": "Rond de configuratie af voordat je publiceert",
       "publishSetup": "Personalisatie publiceren?"
-    },
-    "publishQuestions": {
-      "replacePublishedPreview": "Het gepubliceerde voorbeeld vervangen door deze configuratie? Latere wijzigingen blijven een concept totdat je ze publiceert.",
-      "publishPreview": "Deze configuratie als voorbeeld publiceren? Latere wijzigingen blijven een concept totdat je ze publiceert."
     },
     "removeDialog": {
       "viewHeading": "Aanzicht verwijderen?",

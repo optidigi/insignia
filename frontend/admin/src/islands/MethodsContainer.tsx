@@ -164,7 +164,6 @@ function MethodsContainer() {
   if (state.kind === 'ready')
     return (
       <SelectedMethods
-        production
         readOnly={!state.canEdit}
         initial={state.methods}
         products={state.products}
@@ -173,7 +172,6 @@ function MethodsContainer() {
           livePricesSchema.parse(await authenticatedJson(`/api/admin/methods/${id}?view=live-prices`))
         }
         hasUnfinished={state.hasUnfinished}
-        translationsEnabled
         currency={state.currency}
         methodCurrencies={state.methodCurrencies}
       />

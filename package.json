@@ -30,7 +30,6 @@
     "dev:dashboard": "corepack pnpm --filter @insignia/dashboard build:sample && corepack pnpm --filter @insignia/dashboard start:sample",
     "dev:admin": "node apps/web/test/admin/preview.mts",
     "test:database:isolated": "node scripts/database/isolated.mts",
-    "dev:ui:admin": "corepack pnpm --filter @insignia/admin-ui dev",
     "dev:ui:customer": "corepack pnpm --filter @insignia/designer dev",
     "build:ui": "corepack pnpm -r --filter './frontend/**' build",
     "check:ui": "corepack pnpm -r --filter './frontend/**' test && corepack pnpm --filter @insignia/site test && corepack pnpm --filter @insignia/dashboard test:browser"

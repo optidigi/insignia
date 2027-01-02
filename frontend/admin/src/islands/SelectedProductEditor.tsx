@@ -144,7 +144,6 @@ export type ProductPublicationResult =
   | { status: 'changed'; product: PlacementProduct };
 export interface ProductEditorAdapter {
   linkedPhotos?: LinkedPhotos;
-  kind: 'demo' | 'production';
   currency: string;
   selectionScope: string;
   readOnly?: boolean;
@@ -368,7 +367,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   /** Publishing runs without a window until something needs an answer. */
   const publishWindow =
     !!publishReview && (!publishReview.direct || !!publishReview.issues.length || !!publishReview.error);
-  const production = adapter.kind === 'production';
   useEffect(() => {
     if (
       dialog.kind === 'publish' &&
@@ -449,7 +447,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       notice.reason === 'publish-succeeded' ||
       notice.reason === 'publish-succeeded-first' ||
       notice.reason === 'publish-succeeded-not-active');
-  const noticeText = placementNoticeText(notice, product, translateUi, adapter.kind === 'production');
+  const noticeText = placementNoticeText(notice, product, translateUi);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [removingSetup, setRemovingSetup] = useState(false);
   const noticeBanner = notice && !(feedback && hostToast()) && (
@@ -839,9 +837,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const setupStatus = translateUi(
     publication?.published || adapter.hasPublished
       ? publishedCurrent
-        ? adapter.kind === 'demo'
-          ? 'editor:placementWorkflowPreview.status.previewPublished'
-          : 'editor:placementWorkflowPreview.realPublished'
+        ? 'editor:placementWorkflowPreview.realPublished'
         : 'editor:placementWorkflowPreview.status.draftChanges'
       : 'editor:placementWorkflowPreview.status.draft',
   );
@@ -1655,9 +1651,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     try {
       const confirmed = await adapter.save(candidate, settledEarlier);
       if (confirmed) candidate = confirmed;
-    } catch (error) {
-      // In production the host's banner explains every failed save (unconfirmed, conflict or rejection); one message.
-      setNotice(configRejectionFrom(error) || production ? null : { kind: 'message', reason: 'storage-save-failed' });
+    } catch {
+      // The host's banner explains every failed save (unconfirmed, conflict or rejection); one message.
+      setNotice(null);
       return false;
     } finally {
       writeBusyRef.current = false;
@@ -1695,7 +1691,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     };
     // Publishing asks nothing when nothing needs an answer: it can be undone with "Take customization off".
     const direct =
-      production &&
       !review.issues.length &&
       !adapter.planFull &&
       !adapter.publicationWait &&
@@ -1816,7 +1811,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function measurement(target: EditorView, area?: EditorPlacement) {
     if (calibration) return <PlacementImageScale view={target} calibration={calibration} placement={area} />;
     const measured = target.calibration && calibrationMatchesImage(target.calibration, target);
-    if (!production || !target.imageUrl || calibrationEditing || measured) return null;
+    if (!target.imageUrl || calibrationEditing || measured) return null;
     return <PlacementMeasurementOffer outdated={!!target.calibration} onMeasure={measureViewImage} />;
   }
   function reviewAppearanceAlignment(key: string) {
@@ -2104,17 +2099,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               ? translateUi('editor:placementWorkflowPreview.history.changeRedone')
               : ''}
         </span>
-        {adapter.kind === 'production' && (
-          <AdminSaveBar
-            dirty={dirty}
-            saving={dirty && writeBusy && dialog.kind !== 'publish'}
-            canSave={dirty && !writeBusy && !locked() && !adapter.readOnly}
-            canDiscard={!writeBusy && !locked()}
-            onSave={save}
-            onDiscard={discard}
-            manageNavigation={false}
-          />
-        )}
+        <AdminSaveBar
+          dirty={dirty}
+          saving={dirty && writeBusy && dialog.kind !== 'publish'}
+          canSave={dirty && !writeBusy && !locked() && !adapter.readOnly}
+          canDiscard={!writeBusy && !locked()}
+          onSave={save}
+          onDiscard={discard}
+          manageNavigation={false}
+        />
         <s-page heading={product.title} inlineSize="large">
           <s-link slot="breadcrumb-actions" href={returnTo}>
             {translateUi('editor:placementWorkflowPreview.products')}
@@ -2141,7 +2134,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             accessibilityLabel={translateUi('editor:placementWorkflowPreview.moreActions')}
             commandFor="placement-page-actions"
           >
-            {adapter.kind === 'production' ? translateUi('editor:placementWorkflowPreview.moreActions') : null}
+            {translateUi('editor:placementWorkflowPreview.moreActions')}
           </s-button>
           <s-menu
             id="placement-page-actions"
@@ -2209,18 +2202,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               }}
             >
               {translateUi('products:actions.previewInStore')}
-            </s-button>
-          )}
-          {adapter.kind !== 'production' && (
-            <s-button
-              slot="secondary-actions"
-              data-preview-keep-visible
-              data-editor-save-draft
-              variant="secondary"
-              disabled={!dirty || !!adapter.readOnly || writeBusy || locked()}
-              onClick={save}
-            >
-              {translateUi('editor:placementWorkflowPreview.saveDraft')}
             </s-button>
           )}
         </s-page>
@@ -2620,68 +2601,60 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               class={`placement-canvas-toolbar ${photoGroups.length ? 'has-variant-photos' : ''} ${preview && placement && placement.sizes.length > 1 ? 'is-size-preview' : ''} ${movementEditing || drawing || calibrationEditing ? 'is-editing-task' : ''}`}
             >
               <div>
-                {adapter.kind === 'production' && (
-                  <>
-                    {wideEditor && (
-                      <s-button
-                        variant="tertiary"
-                        icon="layout-sidebar-left"
-                        interestFor="placement-panel-toggle-help"
-                        accessibilityLabel={translateUi(
-                          outlineHidden
-                            ? 'editor:placementWorkflowPreview.showViewsAndPlacements'
-                            : 'editor:placementWorkflowPreview.hideViewsAndPlacements',
-                        )}
-                        disabled={!view || writeBusy || locked()}
-                        onClick={() => setOutlineHidden((hidden) => !hidden)}
-                      />
+                {wideEditor && (
+                  <s-button
+                    variant="tertiary"
+                    icon="layout-sidebar-left"
+                    interestFor="placement-panel-toggle-help"
+                    accessibilityLabel={translateUi(
+                      outlineHidden
+                        ? 'editor:placementWorkflowPreview.showViewsAndPlacements'
+                        : 'editor:placementWorkflowPreview.hideViewsAndPlacements',
                     )}
-                    <s-button
-                      variant="tertiary"
-                      icon="undo"
-                      interestFor="placement-undo-help"
-                      accessibilityLabel={translateUi('editor:placementWorkflowPreview.undo')}
-                      disabled={
-                        movementEditing ||
-                        calibrationEditing ||
-                        writeBusy ||
-                        locked() ||
-                        (!geometryInput && !draft.past.length)
-                      }
-                      onClick={() => restoreHistory('undo')}
-                    />
-                    <s-button
-                      variant="tertiary"
-                      icon="redo"
-                      interestFor="placement-redo-help"
-                      accessibilityLabel={translateUi('editor:placementWorkflowPreview.redo')}
-                      disabled={
-                        movementEditing ||
-                        calibrationEditing ||
-                        writeBusy ||
-                        locked() ||
-                        !!geometryInput ||
-                        !draft.future.length
-                      }
-                      onClick={() => restoreHistory('redo')}
-                    />
-                    {wideEditor && (
-                      <s-tooltip id="placement-panel-toggle-help">
-                        {translateUi(
-                          outlineHidden
-                            ? 'editor:placementWorkflowPreview.showViewsAndPlacements'
-                            : 'editor:placementWorkflowPreview.hideViewsAndPlacements',
-                        )}
-                      </s-tooltip>
-                    )}
-                    <s-tooltip id="placement-undo-help">
-                      {translateUi('editor:placementWorkflowPreview.undo')}
-                    </s-tooltip>
-                    <s-tooltip id="placement-redo-help">
-                      {translateUi('editor:placementWorkflowPreview.redo')}
-                    </s-tooltip>
-                  </>
+                    disabled={!view || writeBusy || locked()}
+                    onClick={() => setOutlineHidden((hidden) => !hidden)}
+                  />
                 )}
+                <s-button
+                  variant="tertiary"
+                  icon="undo"
+                  interestFor="placement-undo-help"
+                  accessibilityLabel={translateUi('editor:placementWorkflowPreview.undo')}
+                  disabled={
+                    movementEditing ||
+                    calibrationEditing ||
+                    writeBusy ||
+                    locked() ||
+                    (!geometryInput && !draft.past.length)
+                  }
+                  onClick={() => restoreHistory('undo')}
+                />
+                <s-button
+                  variant="tertiary"
+                  icon="redo"
+                  interestFor="placement-redo-help"
+                  accessibilityLabel={translateUi('editor:placementWorkflowPreview.redo')}
+                  disabled={
+                    movementEditing ||
+                    calibrationEditing ||
+                    writeBusy ||
+                    locked() ||
+                    !!geometryInput ||
+                    !draft.future.length
+                  }
+                  onClick={() => restoreHistory('redo')}
+                />
+                {wideEditor && (
+                  <s-tooltip id="placement-panel-toggle-help">
+                    {translateUi(
+                      outlineHidden
+                        ? 'editor:placementWorkflowPreview.showViewsAndPlacements'
+                        : 'editor:placementWorkflowPreview.hideViewsAndPlacements',
+                    )}
+                  </s-tooltip>
+                )}
+                <s-tooltip id="placement-undo-help">{translateUi('editor:placementWorkflowPreview.undo')}</s-tooltip>
+                <s-tooltip id="placement-redo-help">{translateUi('editor:placementWorkflowPreview.redo')}</s-tooltip>
                 {view && placement && !movementEditing && !drawing && !calibrationEditing ? (
                   <AdminResourceName text={view.name}>
                     {({ textRef, interestFor, tooltip }) => (
@@ -3530,8 +3503,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       {publishWindow && (
         <ProductPublishDialog
           review={publishReview}
-          production={production}
-          published={!!publication?.published}
           hiddenInShopify={hiddenInShopify}
           busy={writeBusy}
           pending={locked()}

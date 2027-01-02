@@ -109,8 +109,6 @@
       "details": "Detalles de la técnica",
       "name": "Nombre de la técnica",
       "nameHelp": "Se muestra a los clientes cuando eligen una técnica de personalización.",
-      "explanation": "Nota de la biblioteca (opcional)",
-      "explanationHelp": "Solo se muestra en esta biblioteca de técnicas.",
       "defaultPricing": "Precios predeterminados",
       "pricing": "Precio",
       "productAvailability": "Disponibilidad en productos",
@@ -135,20 +133,16 @@
       "nameRequired": "Introduce un nombre de hasta 80 caracteres.",
       "duplicateWarning": "Ya existe una técnica con este nombre. Usa otro nombre para que los clientes puedan distinguirlas.",
       "duplicateWarningShort": "Ya existe una técnica con este nombre. Usa otro nombre si los clientes necesitan distinguirlas.",
-      "defaultsDescription": "Los valores predeterminados se copian al añadir una técnica a un producto. Los precios de los productos existentes no cambian.",
       "productPricingDescription": "Define el precio de cada zona y tamaño de diseño de cada producto.",
-      "fixedPriceDescription": "Usa el mismo precio por zona y tamaño en las nuevas configuraciones de producto.",
       "productSpecificDescription": "Gestiona los precios de cada producto. Las zonas sin precio no se pueden ofrecer a los clientes.",
       "duplicateDescription": "Duplica la descripción y los ajustes de precios. Las zonas de cada producto y los precios específicos deben configurarse por separado.",
       "leaveHeading": "¿Descartar los cambios sin guardar?",
       "leaveDescription": "Se perderán los cambios sin guardar de esta técnica.",
-      "leaveSavedData": "Las configuraciones de productos y los pedidos existentes no cambiarán.",
       "leaveCurrentChanges": "También se descartarán los cambios sin guardar de esta técnica.",
       "setupLimitReached": "Se alcanzó el límite de {{formattedCount}} técnicas. Elimina una antes de crear otra.",
       "needsSetupCount_one": "{{formattedCount}} requiere configuración",
       "needsSetupCount_other": "{{formattedCount}} requieren configuración",
       "productPageRange": "{{first}}–{{last}} de {{formattedCount}}",
-      "unsavedChanges": "Cambios de la técnica sin guardar",
       "removeOneHeading": "¿Eliminar {{methodName}}?",
       "removeManyHeading_one": "¿Eliminar {{formattedCount}} técnica seleccionada?",
       "removeManyHeading_other": "¿Eliminar {{formattedCount}} técnicas seleccionadas?",
@@ -217,8 +211,5 @@
     "backToMethods": "Volver a las técnicas",
     "previousProducts": "Resultados de productos anteriores",
     "nextProducts": "Resultados de productos siguientes"
-  },
-  "library": {
-    "loading": "Cargando las técnicas de personalización"
   }
 }

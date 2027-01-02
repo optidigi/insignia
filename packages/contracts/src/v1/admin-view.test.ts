@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AdminConfigViewSchema, AdminPublishEligibilityCodeSchema } from './admin-view.js';
+import { AdminConfigViewSchema } from './admin-view.js';
+import { PUBLISH_ELIGIBILITY_CODES } from './config-rejection.js';
 
 const product = { id: 'gid://shopify/Product/1', title: 'T-shirt', status: 'ACTIVE', imageUrl: null, variants: [] };
 
@@ -58,7 +59,7 @@ describe('admin config view: why a product cannot be published', () => {
   const read = (publishEligibility: object) =>
     AdminConfigViewSchema.parse(view(publishEligibility)).config?.publishEligibility;
   it('keeps a known refusal code, and reads one from a newer server as none instead of failing the view', () => {
-    for (const refusalCode of AdminPublishEligibilityCodeSchema.options)
+    for (const refusalCode of PUBLISH_ELIGIBILITY_CODES)
       expect(read({ allowed: false, reason: 'x', refusalCode })?.refusalCode).toBe(refusalCode);
     expect(read({ allowed: true, reason: null })?.refusalCode).toBeUndefined();
     expect(read({ allowed: false, reason: 'x', refusalCode: 'FROM_A_NEWER_SERVER' })).toEqual({
