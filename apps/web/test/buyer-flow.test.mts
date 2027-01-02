@@ -306,7 +306,7 @@ test('a buyer who moves to another country or Market renews the same offer there
 test("a company buys and renews at its own location's price, and a wrong price tells a guesser neither price nor reason", {
   skip: !connectionString,
 }, async (t) => {
-  const f = await fixture(t, { maxLineFlags: 3 });
+  const f = await fixture(t);
   const locationId = '5210341642';
   f.amountIn(locationId, '8.00');
   const propose = (minor: string | undefined, location = locationId) =>
@@ -795,12 +795,12 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
   assert.equal(
     (
       await state([
-        { ...first, quantity: 5000 },
-        { ...first, key: 'split', quantity: 5001 },
+        { ...first, quantity: 250_000 },
+        { ...first, key: 'split', quantity: 250_001 },
       ])
     ).status,
     409,
-    'split parts summed over 10,000 customized units',
+    'split parts summed over 500,000 customized units',
   );
   assert.equal(
     (await state([{ ...first, properties: { _insignia_line_v3: alterLastChar(carrier) } }])).status,
@@ -998,11 +998,6 @@ test("the release decides how large a cart is signed, and a store that goes back
     const response = await propose(groups);
     assert.deepEqual([response.status, (await response.json()).code], [422, 'CAPACITY_EXCEEDED']);
   };
-  await refused(designs(33));
-  await refused(designs(2, 5001));
-  assert.equal((await propose(designs(32, 312))).status, 200);
-
-  f.release(64);
   await refused(designs(65));
   await refused(designs(1, 500_001));
   const response = await propose(designs(64, 500_000));
@@ -1025,12 +1020,6 @@ test("the release decides how large a cart is signed, and a store that goes back
   );
   assert.equal(accepted.buckets.length, 64);
   const lines = accepted.buckets.map((bucket, index) => ({ ...bucket, key: `line-${index}`, sellingPlan: null }));
-  const read = () => f.http('cart-state', { capability: f.session.capability, lines });
-  const state = await (await read()).json();
+  const state = await (await f.http('cart-state', { capability: f.session.capability, lines })).json();
   assert.equal(state.groups.length, 64);
-
-  f.release(32);
-  assert.equal((await read()).status, 409);
-  const renewal = { ...f.body, groups: designs(64, 500_000), idempotencyKey: randomUUID() };
-  assert.equal((await f.http(`quotes/${accepted.quoteId}/renew`, renewal)).status, 422);
 });

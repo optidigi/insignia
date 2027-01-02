@@ -521,7 +521,7 @@ test('a company sees the garment prices of its own Shopify session, or is refuse
   const rule = { min: 1, max: null, increment: 1 };
   assert.equal(await read({ price: 54000, quantity_rule: rule, quantity_price_breaks: [] }), '54000');
   assert.deepEqual(requests, [
-    '/nl/apps/insignia/v1/config?productId=111&limits=1&country=NL&company=1',
+    '/nl/apps/insignia/v1/config?productId=111&country=NL&company=1',
     '/nl/products/shirt.js',
   ]);
   assert.equal(await read({ price: 150000 }, { currency: 'JPY' }), '1500');

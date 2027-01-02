@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  BuyerConfigSchema,
-  CustomerSelectedSetupSchema,
-  releaseCartCapacity,
-  SelectedProductSetupSchema,
-} from '@insignia/contracts';
+import { BuyerConfigSchema, CustomerSelectedSetupSchema, SelectedProductSetupSchema } from '@insignia/contracts';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createBuyerServices } from '../src/server/buyer/service.ts';
@@ -494,7 +489,6 @@ test('the actual buyer HTTP read retains frozen prices and production dimensions
     transactions: { run: async (work) => work(fixtureTransaction) },
   });
   const service = createBuyerServices({
-    cartCapacity: releaseCartCapacity(32),
     core,
     guest: buyerFixture({ guest: { resolve: async () => scope } }).guest,
     ports: () => {

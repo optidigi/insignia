@@ -1,4 +1,4 @@
-import { BuyerCartCapacitySchema, CurrencyCodeSchema, EARLIER_CART_CAPACITY } from '@insignia/contracts';
+import { CurrencyCodeSchema } from '@insignia/contracts';
 import { z } from 'zod';
 import { areaInImage } from './position-geometry';
 
@@ -71,7 +71,6 @@ export const configSchema = z
     garment: z.enum(['tshirt', 'hoodie', 'polo', 'apron']).optional(),
     preview: z.enum(['photo', 'illustration']),
     maxQuantity: z.number().int().positive(),
-    cartCapacity: BuyerCartCapacitySchema.default(EARLIER_CART_CAPACITY),
     artworkLater: z.boolean(),
     productionOptions: z
       .array(z.strictObject({ id, label, values: z.array(z.strictObject({ id, label })).min(1).max(64) }))

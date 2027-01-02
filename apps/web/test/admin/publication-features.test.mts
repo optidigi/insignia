@@ -11,13 +11,6 @@ import {
   publicationFeatures,
 } from '../../src/server/admin/publication-features.ts';
 
-const rules = {
-  base: 'm5.configure',
-  required: 'm5.required',
-  logoLater: 'm5.logo-later',
-  options: 'm5.production-options',
-  pricing: 'm5.pricing',
-};
 const standard = ['m5.configure', 'm5.required', 'm5.production-options', 'm5.pricing'];
 const entitlement = (features: string[], extra: Partial<EntitlementProjection> = {}) =>
   ({
@@ -26,7 +19,7 @@ const entitlement = (features: string[], extra: Partial<EntitlementProjection> =
     recognizedPolicyId: 'monthly-standard',
     qualifyingUsageDisposition: 'NOT_METERED',
     features,
-    includedProducts: features.includes('m5.one-product') ? 1 : null,
+    includedProducts: null,
     ...extra,
   }) as EntitlementProjection;
 const draft = (
@@ -40,20 +33,19 @@ const draft = (
 });
 
 test('a plan without artwork after checkout names that setting when it is the only thing missing', () => {
-  for (const features of [standard, [...standard, 'm5.one-product']])
-    assert.deepEqual(publicationFeatures(entitlement(features), rules, draft(true)), {
-      allowed: false,
-      code: 'LOGO_LATER_PLAN_REQUIRED',
-      reason:
-        'Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade, then publish again.',
-    });
+  assert.deepEqual(publicationFeatures(entitlement(standard), draft(true)), {
+    allowed: false,
+    code: 'LOGO_LATER_PLAN_REQUIRED',
+    reason:
+      'Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade, then publish again.',
+  });
 });
 
 test('Pro, or the setting off, passes the feature check', () => {
-  assert.deepEqual(publicationFeatures(entitlement([...standard, 'm5.logo-later']), rules, draft(true)), {
+  assert.deepEqual(publicationFeatures(entitlement([...standard, 'm5.logo-later']), draft(true)), {
     allowed: true,
   });
-  assert.deepEqual(publicationFeatures(entitlement(standard), rules, draft(false)), { allowed: true });
+  assert.deepEqual(publicationFeatures(entitlement(standard), draft(false)), { allowed: true });
 });
 
 test('anything else stays the generic plan refusal', () => {
@@ -65,28 +57,23 @@ test('anything else stays the generic plan refusal', () => {
   assert.deepEqual(
     publicationFeatures(
       entitlement(['m5.configure', 'm5.pricing']),
-      rules,
       draft(true, { productionOptions: [{ id: 'finish', allowedValueIds: [] }] }),
     ),
     generic,
   );
-  assert.deepEqual(
-    publicationFeatures(entitlement(['m5.configure']), rules, draft(false, { mode: 'required' })),
-    generic,
-  );
+  assert.deepEqual(publicationFeatures(entitlement(['m5.configure']), draft(false, { mode: 'required' })), generic);
   for (const extra of [
     { freshness: 'stale' as const },
     { active: false },
     { recognizedPolicyId: null },
     { qualifyingUsageDisposition: 'DENY' as const },
   ])
-    assert.deepEqual(publicationFeatures(entitlement(standard, extra), rules, draft(true)), generic);
+    assert.deepEqual(publicationFeatures(entitlement(standard, extra), draft(true)), generic);
 });
 
 const publish = (places: number | null, productId: string, reads: Partial<IncludedReads>) =>
   publicationEligibility({
     entitlement: entitlement(standard, { includedProducts: places }),
-    rules,
     draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
     productId: `gid://shopify/Product/${productId}`,
     included: () => assert.fail('no included products read'),
@@ -125,7 +112,6 @@ test('#1332: a plan with a number publishes that many products; one without a nu
 test('a plan that is not usable is refused before its number is read', async () => {
   const result = await publicationEligibility({
     entitlement: entitlement([], { includedProducts: null, recognizedPolicyId: null, active: false }),
-    rules,
     draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
     productId: 'gid://shopify/Product/222',
     included: () => assert.fail('no included products read'),

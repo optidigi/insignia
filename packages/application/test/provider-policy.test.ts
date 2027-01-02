@@ -79,6 +79,7 @@ const recurring: EntitlementPolicyConfig = {
       planHandle: 'plan.flat-only',
       policyId: 'flat-only',
       features: ['quote', 'advanced-art'],
+      includedProducts: 2,
     },
   ],
 };
@@ -239,7 +240,7 @@ test('recurring-only policy cannot mix historical meter or allowance fields or s
       'Invalid entitlement policy configuration',
     );
   }
-  const unmarked = { planHandle: 'plan.flat-only', policyId: 'flat-only', features: ['quote', 'advanced-art'] };
+  const unmarked = { planHandle: 'plan.flat-only', policyId: 'flat-only', features: [], includedProducts: 2 };
   expect(() =>
     projectEntitlement(
       snapshot({ items: [flat('plan.flat-only')] }),
@@ -349,16 +350,14 @@ test('Lean V1 rejects a configured hybrid plan instead of preserving a metered c
   expect(() => projectEntitlement(snapshot(), hybrid, context(at))).toThrow('Invalid entitlement policy configuration');
 });
 
-test('#1332: the number of products comes from the plan setting, and an older setting for Free still means one', () => {
+test('#1332: every plan names its number of products, or that it has no limit', () => {
   const [plan] = recurring.plans;
   if (!plan) throw new Error('plan required');
   const project = (fields: Partial<typeof plan>, source = snapshot({ items: [flat('plan.flat-only')] })) =>
     projectEntitlement(source, { ...recurring, plans: [{ ...plan, ...fields }] }, context(at)).includedProducts;
-  expect(project({})).toBeNull();
+  expect(project({})).toBe(2);
+  expect(project({ includedProducts: undefined, features: ['m5.unlimited-products'] })).toBeNull();
   expect(project({ includedProducts: 25, name: 'Insignia Twenty-five', monthlyAmount: '19.99' })).toBe(25);
-  expect(project({ features: ['m5.one-product'] })).toBe(1);
-  expect(project({ features: ['m5.one-product'], includedProducts: 1 })).toBe(1);
-  expect(project({ monthlyAmount: '0.00' })).toBeNull();
   const stale = projectEntitlement(
     snapshot({ items: [flat('plan.flat-only')], observedAt: '2026-09-29T11:58:00.000Z' }),
     { ...recurring, plans: [{ ...plan, includedProducts: 3 }] },
@@ -371,7 +370,9 @@ test('#1332: the number of products comes from the plan setting, and an older se
     { includedProducts: 1001 },
     { includedProducts: '3' },
     { includedProducts: null },
-    { includedProducts: 3, features: ['m5.one-product'] },
+    { includedProducts: undefined },
+    { includedProducts: undefined, features: ['m5.one-product'] },
+    { includedProducts: 3, features: ['m5.unlimited-products'] },
     { name: '' },
     { monthlyAmount: '49' },
     { monthlyAmount: 49.99 },
@@ -387,9 +388,10 @@ const plans = (['free', 'standard', 'pro'] as const).map((name) => ({
   policyId: name,
   features: [
     'm5.configure',
-    ...(name === 'free' ? ['m5.one-product'] : []),
     ...(name === 'pro' ? ['m5.logo-later', 'm5.production-tools'] : []),
+    ...(name === 'free' ? [] : ['m5.unlimited-products']),
   ],
+  ...(name === 'free' && { includedProducts: 1 }),
 }));
 const policy: EntitlementPolicyConfig = { ...recurring, plans };
 const exception = (allowed: boolean, endsAt: string | null = null) => ({ allowed, places: null, endsAt });
@@ -403,8 +405,9 @@ test('without a switch the plan decides, and copying a setup goes with the batch
     'm5.copy-setup',
     'm5.logo-later',
     'm5.production-tools',
+    'm5.unlimited-products',
   ]);
-  expect(access('free', {}).features).toEqual(['m5.configure', 'm5.one-product']);
+  expect(access('free', {}).features).toEqual(['m5.configure']);
 });
 
 test.each([
@@ -542,9 +545,14 @@ test.each<[string, Parameters<typeof decideFeature>[0], Partial<StoreSwitches>, 
 test('an exception for one feature leaves the others and the plan itself alone', () => {
   const given = access('free', { exceptions: { 'm5.logo-later': exception(true) } });
   expect(given).toMatchObject({ recognizedPolicyId: 'free', includedProducts: 1 });
-  expect([...given.features].sort()).toEqual(['m5.configure', 'm5.logo-later', 'm5.one-product']);
+  expect([...given.features].sort()).toEqual(['m5.configure', 'm5.logo-later']);
   const taken = access('pro', { exceptions: { 'm5.production-tools': exception(false) } });
-  expect([...taken.features].sort()).toEqual(['m5.configure', 'm5.copy-setup', 'm5.logo-later']);
+  expect([...taken.features].sort()).toEqual([
+    'm5.configure',
+    'm5.copy-setup',
+    'm5.logo-later',
+    'm5.unlimited-products',
+  ]);
 });
 
 test('an exception counts until its end, and then the setting and the plan decide again', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { releaseCartCapacity } from '@insignia/contracts';
+import { BUYER_CART_CAPACITY } from '@insignia/contracts';
 import { admitCandidate } from '../src/admission.ts';
 
 const members = (n: number, qty = 1) =>
@@ -11,28 +11,18 @@ const members = (n: number, qty = 1) =>
     unitMinor: '100',
     baseMinor: '100',
   }));
-test('subset bounds of both releases and untrusted ordinary-line hints', () => {
+test('subset bounds and untrusted ordinary-line hints', () => {
   const refused = (reason: string) => ({ status: 'REJECT', reason });
-  for (const capacity of [releaseCartCapacity(32), releaseCartCapacity(64)]) {
-    const { variants, quantity } = capacity;
-    const admit = (lines: ReturnType<typeof members>, ordinaryLineHint = 0) =>
-      admitCandidate(capacity, lines, { ordinaryLineHint });
-    assert.equal(admit(members(10), 190).status, 'ADMIT');
-    assert.equal(admit(members(variants), 200 - variants).status, 'ADMIT');
-    assert.deepEqual(admit(members(variants + 1)), refused('BUCKET_COUNT'));
-    assert.deepEqual(admit([]), refused('BUCKET_COUNT'));
-    assert.deepEqual(admit(members(10), 191), refused('CART_LINES'));
-    assert.equal(admit(members(1, quantity)).status, 'ADMIT');
-    assert.deepEqual(admit(members(1, quantity + 1)), refused('PHYSICAL_QUANTITY'));
-    assert.deepEqual(admit(members(1), -1), refused('INVALID_PROJECTION'));
-  }
-  // Only the earlier release bounds the pieces of the whole cart.
-  assert.equal(admitCandidate(releaseCartCapacity(32), members(5, 2000), { ordinaryLineHint: 0 }).status, 'ADMIT');
-  assert.deepEqual(
-    admitCandidate(releaseCartCapacity(32), members(5, 2001), { ordinaryLineHint: 0 }),
-    refused('PHYSICAL_QUANTITY'),
-  );
-  assert.equal(admitCandidate(releaseCartCapacity(64), members(64, 500_000), { ordinaryLineHint: 0 }).status, 'ADMIT');
+  const { variants, quantity } = BUYER_CART_CAPACITY;
+  const admit = (lines: ReturnType<typeof members>, ordinaryLineHint = 0) =>
+    admitCandidate(lines, { ordinaryLineHint });
+  assert.equal(admit(members(10), 190).status, 'ADMIT');
+  assert.equal(admit(members(variants, quantity), 200 - variants).status, 'ADMIT');
+  assert.deepEqual(admit(members(variants + 1)), refused('BUCKET_COUNT'));
+  assert.deepEqual(admit([]), refused('BUCKET_COUNT'));
+  assert.deepEqual(admit(members(10), 191), refused('CART_LINES'));
+  assert.deepEqual(admit(members(1, quantity + 1)), refused('PHYSICAL_QUANTITY'));
+  assert.deepEqual(admit(members(1), -1), refused('INVALID_PROJECTION'));
 });
 test('65 lines are refused before the v3 signer is called', async () => {
   const { issueLineSetV3 } = await import('../src/line-v3.ts');

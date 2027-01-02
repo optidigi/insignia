@@ -17,6 +17,7 @@ import {
 import { type Browser, chromium, type Page } from 'playwright';
 import type { ConfigView } from '../../../src/shared/admin-view.ts';
 import './browser-state.mts';
+import { PLANS } from './fixtures.mts';
 
 const authority = 'a'.repeat(64);
 const methodId = 'cc756ade-f50a-4f5c-94b7-fd320a7a75e6';
@@ -255,9 +256,6 @@ async function startServer(extra: Record<string, string> = {}) {
   return { base, child, exited };
 }
 let monthlyServer: Promise<typeof server> | undefined;
-const PLANS = {
-  INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
-};
 function ensureMonthlyServer() {
   monthlyServer ??= startServer(PLANS);
   return monthlyServer;

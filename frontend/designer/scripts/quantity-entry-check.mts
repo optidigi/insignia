@@ -371,8 +371,7 @@ test('the cart limit says what differs between the filled fields, or that the ca
     );
     assert.ok(matrix.status === 'ready');
     const quantities = Object.fromEntries(matrix.variantMatrix.map((cell) => [`${cell.rowId}:${cell.columnId}`, 1]));
-    const cartCapacity = { variants: lines, quantity: 500_000, cartLines: 200 };
-    return createCustomerTranslator(locale).message(cartLimitCause({ ...matrix, cartCapacity }, quantities));
+    return createCustomerTranslator(locale).message(cartLimitCause(matrix, quantities, lines));
   };
   const both = [
     ['Wit', 'S'],

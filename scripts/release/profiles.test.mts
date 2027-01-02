@@ -35,20 +35,6 @@ test('every profile matches the binding file read back from Shopify, and every b
   assert.equal(new Set(RUNTIME_RELEASE_PROFILES.map((entry) => entry.activeVersionRef)).size, registered.length);
 });
 
-test('no profile signs header flags or more lines than its Function build accepts', () => {
-  // These builds read no signed base price, so no server can sign for them (CART-LINE-V3).
-  const reads: Record<string, { flags: number; lines: number }> = {
-    '3c41ce41': { flags: 3, lines: 32 },
-    f1e6813c: { flags: 3, lines: 32 },
-    '4cfe9c8d': { flags: 3, lines: 64 },
-  };
-  for (const { name, functions, maxLineFlags, maxLines } of RUNTIME_RELEASE_PROFILES) {
-    const highest = reads[functions.sourceCommit.slice(0, 8)];
-    assert.ok(highest !== undefined, `${name}: add what its Function build reads`);
-    assert.ok(maxLineFlags <= highest.flags && maxLines <= highest.lines, name);
-  }
-});
-
 test('the current Function build names the API version and input queries of its extensions', () => {
   const version = CURRENT_FUNCTION_BUILD.apiVersion;
   assert.ok(ACCEPTED_SHOPIFY_API_VERSIONS.includes(version));

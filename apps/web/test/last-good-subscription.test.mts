@@ -7,7 +7,6 @@ import {
   type QuoteEntitlement,
 } from '@insignia/application';
 import type { StoreSwitches } from '@insignia/contracts';
-import { releaseCartCapacity } from '@insignia/contracts';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
@@ -243,7 +242,14 @@ function shopperChecks() {
   const entitlementPolicy: ProductionBuyerInputs['entitlementPolicy'] = {
     policyVersion: 'synthetic',
     maxAgeMs: 65_000,
-    plans: [{ billing: 'recurring-only', planHandle: 'insignia-pro', policyId: 'pro', features: ['m5.logo-later'] }],
+    plans: [
+      {
+        billing: 'recurring-only',
+        planHandle: 'insignia-pro',
+        policyId: 'pro',
+        features: ['m5.logo-later', 'm5.unlimited-products'],
+      },
+    ],
   };
   const tenant = () => ({ ...scope(), shopifyShopGid: TARGET.shopId });
   const unused = async (): Promise<never> => {
@@ -267,7 +273,7 @@ function shopperChecks() {
     readSubscription: read,
     clock,
     maxObservationAgeMs: 30_000,
-    releaseProfile: { functions: PRODUCTION.functions, maxLineFlags: 1, maxLines: 32 },
+    releaseProfile: PRODUCTION,
   });
   const open = async () => {
     const values = {
@@ -298,8 +304,6 @@ function shopperChecks() {
     catalogTransport: { execute: unused },
     storeConversions: unused,
     signing: { keyId: 1, signer: { signLineSet: unused } },
-    maxLineFlags: 1,
-    cartCapacity: releaseCartCapacity(32),
     readiness: { assertReady: unused },
     clock,
   });

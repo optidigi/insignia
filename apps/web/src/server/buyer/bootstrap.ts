@@ -1,4 +1,4 @@
-import { type EntitlementPolicyConfig, validEntitlementPolicy } from '@insignia/application';
+import { parseEntitlementPolicy } from '@insignia/application';
 import {
   type CredentialKeyRing,
   createDurableCore,
@@ -30,10 +30,6 @@ type BootstrapSeam = {
   fetchImpl?: typeof fetch;
   clock?: () => Date;
 };
-function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Buyer configuration unavailable');
-  return value as Record<string, unknown>;
-}
 function nonempty(value: unknown, maximum = 128): value is string {
   return (
     typeof value === 'string' &&
@@ -44,50 +40,6 @@ function nonempty(value: unknown, maximum = 128): value is string {
       return code >= 32 && code !== 127;
     })
   );
-}
-function exact(value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []) {
-  if (
-    required.some((key) => !Object.hasOwn(value, key)) ||
-    Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))
-  )
-    throw new Error('Buyer configuration unavailable');
-}
-function policy(text: string): EntitlementPolicyConfig {
-  if (text.length > 16384) throw new Error('Buyer configuration unavailable');
-  const value = record(JSON.parse(text));
-  exact(value, ['policyVersion', 'maxAgeMs', 'plans']);
-  if (
-    !nonempty(value.policyVersion) ||
-    !Number.isSafeInteger(value.maxAgeMs) ||
-    Number(value.maxAgeMs) < 1 ||
-    Number(value.maxAgeMs) > 300000 ||
-    !Array.isArray(value.plans) ||
-    value.plans.length < 1 ||
-    value.plans.length > 8
-  )
-    throw new Error('Buyer configuration unavailable');
-  const handles = new Set<string>(),
-    ids = new Set<string>();
-  for (const raw of value.plans) {
-    const plan = record(raw);
-    exact(plan, ['billing', 'planHandle', 'policyId', 'features'], ['includedProducts', 'name', 'monthlyAmount']);
-    if (
-      plan.billing !== 'recurring-only' ||
-      !nonempty(plan.planHandle) ||
-      !nonempty(plan.policyId) ||
-      handles.has(plan.planHandle) ||
-      ids.has(plan.policyId) ||
-      !Array.isArray(plan.features) ||
-      plan.features.length > 32 ||
-      plan.features.some((feature) => !nonempty(feature))
-    )
-      throw new Error('Buyer configuration unavailable');
-    handles.add(plan.planHandle);
-    ids.add(plan.policyId);
-  }
-  const config = value as unknown as EntitlementPolicyConfig;
-  if (!validEntitlementPolicy(config)) throw new Error('Buyer configuration unavailable');
-  return config;
 }
 export async function createBuyerBootstrap(
   env: NodeJS.ProcessEnv = process.env,
@@ -102,14 +54,6 @@ export async function createBuyerBootstrap(
     const required = (key: string, maximum = 8192) => {
       const value = env[key];
       if (!nonempty(value, maximum)) throw new Error('Buyer configuration unavailable');
-      return value;
-    };
-    // Structured JSON may contain whitespace; identifiers and credentials use the stricter
-    // single-line reader.
-    const jsonConfiguration = (key: string, maximum: number) => {
-      const value = env[key];
-      if (typeof value !== 'string' || value.length === 0 || value.length > maximum)
-        throw new Error('Buyer configuration unavailable');
       return value;
     };
     const connectionString = required('DATABASE_URL');
@@ -127,7 +71,7 @@ export async function createBuyerBootstrap(
       !/^[1-9][0-9]*$/.test(required('INSIGNIA_SHOPIFY_APP_ID'))
     )
       throw new Error('Buyer configuration unavailable');
-    const entitlementPolicy = policy(jsonConfiguration('INSIGNIA_M5_ENTITLEMENT_POLICY_JSON', 16384));
+    const entitlementPolicy = parseEntitlementPolicy(env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON ?? '');
     const organizationId = required('INSIGNIA_PARTNER_ORGANIZATION_ID', 128),
       accessToken = required('INSIGNIA_PARTNER_ACCESS_TOKEN');
     if (!/^[1-9][0-9]*$/.test(organizationId) || (env.INSIGNIA_CREDENTIAL_PREVIOUS_KEYS_JSON?.length ?? 0) > 8192)

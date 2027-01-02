@@ -29,7 +29,7 @@ const policy: EntitlementPolicyConfig = {
       billing: 'recurring-only',
       planHandle: 'standard',
       policyId: 'lean-standard',
-      features: ['configure'],
+      features: ['m5.configure', 'm5.unlimited-products'],
     },
   ],
 };
@@ -187,11 +187,12 @@ test('#1332: billing says which products the plans keep for sale, from stored fa
         ...policy,
         plans: [
           { ...base, planHandle: 'insignia-pro', policyId: 'pro' },
-          { ...base, planHandle: 'insignia-free', policyId: 'free', features: ['m5.one-product'] },
+          { ...base, planHandle: 'insignia-free', policyId: 'free', features: [], includedProducts: 1 },
           {
             ...base,
             planHandle: 'three',
             policyId: 'three',
+            features: [],
             includedProducts: 3,
             name: 'Insignia Three',
             monthlyAmount: '9.99',
@@ -384,13 +385,6 @@ test('normal production composition exposes the billing reader when existing pro
       INSIGNIA_PARTNER_ORGANIZATION_ID: '3',
       INSIGNIA_PARTNER_ACCESS_TOKEN: 'synthetic-partner',
       INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify(policy),
-      INSIGNIA_M5_FEATURES_JSON: JSON.stringify({
-        base: 'configure',
-        required: 'configure',
-        logoLater: 'configure',
-        options: 'configure',
-        pricing: 'configure',
-      }),
     },
     {
       query: async () => {
@@ -489,8 +483,13 @@ test('every billing projection satisfies the shared browser contract', async () 
     policy: {
       ...policy,
       plans: [
-        { ...plans, planHandle: 'insignia-pro', policyId: 'pro', features: ['m5.production-tools'] },
-        { ...plans, planHandle: 'insignia-free', policyId: 'free', features: ['m5.one-product'] },
+        {
+          ...plans,
+          planHandle: 'insignia-pro',
+          policyId: 'pro',
+          features: ['m5.production-tools', 'm5.unlimited-products'],
+        },
+        { ...plans, planHandle: 'insignia-free', policyId: 'free', features: [], includedProducts: 1 },
       ],
     },
     now: () => at,
@@ -546,9 +545,14 @@ test('only a plan that grants artwork after checkout reports it; without monthly
   const monthly = {
     ...policy,
     plans: [
-      { ...plan, planHandle: 'insignia-free', policyId: 'free', features: ['m5.configure', 'm5.one-product'] },
-      { ...plan, planHandle: 'insignia-standard', policyId: 'standard', features: ['m5.configure'] },
-      { ...plan, planHandle: 'insignia-pro', policyId: 'pro', features: ['m5.configure', 'm5.logo-later'] },
+      { ...plan, planHandle: 'insignia-free', policyId: 'free', features: ['m5.configure'], includedProducts: 1 },
+      { ...plan, planHandle: 'insignia-standard', policyId: 'standard' },
+      {
+        ...plan,
+        planHandle: 'insignia-pro',
+        policyId: 'pro',
+        features: ['m5.configure', 'm5.logo-later', 'm5.unlimited-products'],
+      },
     ],
   };
   const view = (source: () => Promise<BoundSubscription>) =>
@@ -594,9 +598,9 @@ test('billing shows what the switches give, under the name and price of the plan
             ...base,
             planHandle: 'insignia-pro',
             policyId: 'pro',
-            features: ['m5.logo-later', 'm5.production-tools'],
+            features: ['m5.logo-later', 'm5.production-tools', 'm5.unlimited-products'],
           },
-          { ...base, planHandle: 'insignia-free', policyId: 'free', features: ['m5.one-product'] },
+          { ...base, planHandle: 'insignia-free', policyId: 'free', features: [], includedProducts: 1 },
         ],
       },
       now: () => at,
