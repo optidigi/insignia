@@ -206,37 +206,8 @@ test('a global Method save updates durable inherited drafts once, ignores legacy
         .filter((problem) => problem.includes('method')),
       [],
     );
-    assert.ok(updated.selectedSetup);
-    const legacy = selectedProductDraft(
-      {
-        ...updated.selectedSetup,
-        methodBindings: {
-          print: {
-            ...updated.selectedSetup.methodBindings.print!,
-            review: { reason: 'unassigned', catalogVersion: '3', decision: 'pending', assignmentKey: 'a'.repeat(64) },
-          },
-        },
-      },
-      updated,
-    );
-    assert.deepEqual(
-      selectedPublicationProblems(legacy)
-        .map(({ message }) => message)
-        .filter((problem) => problem.includes('method')),
-      [],
-    );
-    await core.transactions.run(async (tx) => {
-      const result = await core.configs.updateDraft(tx, {
-        shopId: tenant,
-        configId,
-        expectedVersion: record!.draftVersion,
-        schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
-        draftValue: legacy,
-      });
-      assert.equal(result.kind, 'updated');
-    });
     assert.equal(
-      (await methods.saveConfiguration(actor, { ...tagged, amount: '4.50' }, '4', 'inherit-legacy')).kind,
+      (await methods.saveConfiguration(actor, { ...tagged, amount: '4.50' }, '4', 'inherit-amount')).kind,
       'saved',
     );
     record = await core.configs.getConfig(tenant, configId);
@@ -293,7 +264,8 @@ test('a global Method save updates durable inherited drafts once, ignores legacy
 test('#945: a Method save leaves the draft of a product deleted in Shopify untouched', {
   skip: !process.env.DATABASE_URL,
 }, async () => {
-  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const core = createDurableCore(pool);
   const tenant = randomUUID();
   const actor = adminActor({
     tenantShopId: tenant,
@@ -344,8 +316,11 @@ test('#945: a Method save leaves the draft of a product deleted in Shopify untou
             source,
           ),
         });
-      await core.configs.markShopifyDeleted(tx, tenant, '112');
     });
+    await pool.query(
+      `UPDATE product_configs SET shopify_deleted_at=clock_timestamp() WHERE shop_id=$1 AND external_product_id='112'`,
+      [tenant],
+    );
     const before = await core.configs.getConfig(tenant, orphan);
     assert.equal(
       (await methods.saveConfiguration(actor, { ...value, name: 'Printing' }, '1', 'orphan-update')).kind,

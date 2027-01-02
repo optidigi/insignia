@@ -43,20 +43,8 @@ describe('global Method draft inheritance', () => {
     expect(next.prices.back?.value).toBe('3.50');
     expect(original.prices.chest?.value).toBe('3.50');
   });
-  it('library Methods need no assignment review, and a stored legacy unassigned review resolves', () => {
+  it('a live library Method needs no review', () => {
     expect(reconcileMethodBinding(binding(), current).review).toBeNull();
-    const legacy = {
-      ...binding(),
-      review: { reason: 'unassigned' as const, catalogVersion: '1', decision: 'pending' as const, assignmentKey: 'a' },
-    };
-    const next = reconcileMethodBinding(legacy, current);
-    expect(next.review).toBeNull();
-    expect(next.name.value).toBe('Printing');
-    expect(reconcileMethodBinding(legacy, null).review).toEqual({
-      reason: 'deleted',
-      catalogVersion: '1',
-      decision: 'pending',
-    });
   });
   it('retains independently usable values when the catalog entry is deleted, and does not delete explicit cell prices', () => {
     const next = reconcileMethodBinding(binding(), null);

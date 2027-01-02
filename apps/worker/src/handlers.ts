@@ -1,13 +1,11 @@
-import {
-  type CredentialReauthEvent,
-  type CredentialRefusalHeldEvent,
-  type CredentialUnpersistedEvent,
-  type OfflineCredentialLifecyclePort,
-  refreshExpiringOfflineCredentials,
+import type {
+  CredentialReauthEvent,
+  CredentialRefusalHeldEvent,
+  CredentialUnpersistedEvent,
+  OfflineCredentialLifecyclePort,
 } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import { httpProviderCode, type Observability, type TrackUsage, type WorkerFailureKind } from '@insignia/observability';
-import type { ShopifyOfflineRefreshTransport } from '@insignia/shopify';
 import type { HeldRowReporter } from './held-rows.js';
 import type { PgBossRuntime, WorkerHandlers } from './runtime.js';
 
@@ -75,12 +73,9 @@ export function credentialUnpersistedReporter(observability: Pick<Observability,
 
 export function createDurableWorkerHandlers(
   core: DurableCore,
-  transport: ShopifyOfflineRefreshTransport,
   purchaseRunner?: { processInbox(inboxId: string): Promise<'deferred' | undefined> },
-  onRefreshUnpersisted?: (event: CredentialUnpersistedEvent) => void,
   track?: TrackUsage,
 ): WorkerHandlers {
-  const credentials = credentialLifecycle(core);
   return {
     async processInbox(inboxId) {
       const state = await core.webhooks.getById(inboxId);
@@ -117,24 +112,6 @@ export function createDurableWorkerHandlers(
         const shopId = (await core.webhooks.getById(inboxId).catch(() => null))?.shopId;
         if (shopId) track({ shopId }, 'store_uninstalled', {}, { once: inboxId });
       }
-    },
-    async refreshCredential(shopId, installationGeneration) {
-      const result = await refreshExpiringOfflineCredentials(
-        credentials,
-        transport,
-        {
-          shopId,
-          installationGeneration: String(installationGeneration),
-          minimumRemainingMs: 60_000,
-          claimLeaseMs: 30_000,
-        },
-        undefined,
-        { onUnpersisted: onRefreshUnpersisted },
-      );
-      if (result.kind === 'busy' || result.kind === 'retryable') return 'contention';
-      if (result.kind === 'blocked') throw new Error(`Credential refresh blocked: ${result.failure}`);
-      if (result.kind === 'reauth_required') return 'reauth_required';
-      return 'success';
     },
   };
 }

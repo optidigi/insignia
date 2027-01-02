@@ -180,7 +180,7 @@ test('custody reads a just-pushed tag again while GHCR shows it unknown or stale
   const functions = [...images.matchAll(/\n {10}pushed_digest\(\) \{\n[\s\S]*?\n {10}\}\n/g)].map(([body]) => body);
   assert.equal(functions.length, 2);
   assert.equal(functions[0], functions[1]);
-  assert.match(images, /\n {14}pushed=\$\(pushed_digest "\$ref" "\$expected"\)\n/);
+  assert.match(images, /\n {12}pushed=\$\(pushed_digest "\$ref" "\$expected"\)\n/);
   assert.match(images, /\n {12}moved=\$\(pushed_digest "\$ref:main" "\$\{want\[\$name\]\}"\)\n/);
   const temp = mkdtempSync(join(tmpdir(), 'insignia-pushed-'));
   // "manifest unknown" for UNKNOWN reads, the old manifest for STALE reads, then the new one.

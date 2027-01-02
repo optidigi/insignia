@@ -294,7 +294,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     expect(await take(scope, 3, '66')).toBe('full');
     expect(await take(scope, 3, '66', ['62', '999'])).toBe('included');
     expect(await included(scope, 3)).toEqual(['64', '65', '66']);
-    expect(await core.configs.isShopifyDeleted(scope.shopId, '62')).toBe(true);
+    const { rows } = await sql`SELECT shopify_deleted_at FROM product_configs
+      WHERE shop_id=${scope.shopId} AND external_product_id='62'`.execute(database);
+    expect(rows).toEqual([{ shopify_deleted_at: expect.any(Date) }]);
     expect(await take(scope, 3, '67', ['61'])).toBe('full');
   });
 

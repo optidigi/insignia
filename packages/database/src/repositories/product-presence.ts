@@ -43,19 +43,6 @@ export async function markShopifyProductDeleted(
   return Number(result.numAffectedRows ?? 0) > 0;
 }
 
-export async function isShopifyProductDeleted(
-  executor: DatabaseExecutor,
-  shopId: string,
-  productNumber: string,
-): Promise<boolean> {
-  if (!PRODUCT_NUMBER.test(productNumber)) return false;
-  const result = await sql<{ deleted: boolean }>`SELECT EXISTS (SELECT 1 FROM product_configs
-    WHERE shop_id=${shopId} AND external_product_id=${productNumber} AND shopify_deleted_at IS NOT NULL) AS deleted`.execute(
-    executor,
-  );
-  return result.rows[0]?.deleted === true;
-}
-
 async function settle(tx: Transaction<Database>, inboxId: string) {
   await sql`UPDATE inbox_messages SET state='processed',last_error_class=NULL WHERE id=${inboxId}::uuid`.execute(tx);
 }

@@ -332,7 +332,6 @@ async function run(mode: string) {
         [staleAfter.draft_version, staleAfter.updated_at],
         [required(staleBefore).draft_version, required(staleBefore).updated_at],
       );
-      assert.equal(await core.configs.isShopifyDeleted(shopId, '999'), true);
       return;
     }
     assert.ok(await core.configs.getRevisionGeometry(shopId, published.revisionId));

@@ -22,7 +22,6 @@ const RECORD_WITH_BASE_V3_BYTES = 25;
 export const HASH_BYTES = 32;
 export const MAX_LINES_V3 = BUYER_CART_CAPACITY.variants;
 export const MAX_DEPTH_V3 = Math.ceil(Math.log2(MAX_LINES_V3));
-export const REF_V3_CHARS = 23;
 const U32 = 0xffffffff;
 const U64 = (1n << 64n) - 1n;
 
