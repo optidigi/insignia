@@ -168,7 +168,6 @@ export function buyerFixture(
     accept: deny,
     renew: deny,
     confirm: deny,
-    cartState: deny,
     cartItems: deny,
     ...overrides,
     guest: {

@@ -29,9 +29,6 @@ import {
 } from './designer-state';
 import { FileName, useArtworkName } from './file-name';
 import { GarmentIllustration, swatchInk } from './garment-preview';
-import { InlineArtwork, InlinePositionControls } from './inline-positioning';
-import { itemCount } from './item-count';
-import { CustomerLanguagePicker } from './language-picker';
 import {
   IconAlertTriangle,
   IconArrowLeft,
@@ -42,7 +39,10 @@ import {
   IconFrame,
   IconShoppingCart,
   IconX,
-} from './legacy-icons';
+} from './icons';
+import { InlineArtwork, InlinePositionControls } from './inline-positioning';
+import { itemCount } from './item-count';
+import { CustomerLanguagePicker } from './language-picker';
 import { LiveMessage } from './live-message';
 import type { Artwork, ColorId, Design, Position, PositionId, Print, ProductPageSelection, View } from './model';
 import { createProductModel, isValidQuantity } from './model';

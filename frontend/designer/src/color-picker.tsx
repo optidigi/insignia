@@ -4,7 +4,7 @@ import { FloatingSearch } from './compact-fields';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
 import { swatchInk } from './garment-preview';
-import { IconCheck } from './legacy-icons';
+import { IconCheck } from './icons';
 import { LiveMessage } from './live-message';
 import { resolveOptionPresentation } from './option-presentation';
 

@@ -371,7 +371,7 @@ export async function mountLiveDesigner(input: {
     observed: CartObservation,
     signal?: AbortSignal,
   ) {
-    const group = await live.designOf(line, observed, signal);
+    const group = live.designOf(line, observed);
     return group === null ? reloadPage(signal) : group;
   }
   function reloadPage(signal?: AbortSignal) {

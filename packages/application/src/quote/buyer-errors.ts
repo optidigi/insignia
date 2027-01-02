@@ -15,7 +15,7 @@ export type BuyerRejectionCode =
 
 /** Public `details.reason`, never the rejected data. NOT_IN_PLAN is sent only when certain: without it the
  * storefront keeps its button. */
-export type BuyerRejectionReason = 'NOT_OWNED' | 'NOT_OWNED_EXPIRED' | 'CART_LINES' | 'SESSION_QUOTA' | 'NOT_IN_PLAN';
+export type BuyerRejectionReason = 'CART_LINES' | 'SESSION_QUOTA' | 'NOT_IN_PLAN';
 
 /** For the operator log only, never the response. */
 export type MarketRefusalReason =

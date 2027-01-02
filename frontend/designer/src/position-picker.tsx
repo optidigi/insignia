@@ -4,7 +4,7 @@ import { FloatingSearch, FloatingSelect } from './compact-fields';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
 import { GarmentIllustration } from './garment-preview';
-import { IconCheck } from './legacy-icons';
+import { IconCheck } from './icons';
 import type { Position } from './model';
 import { createProductModel } from './model';
 import { positionMarker } from './position-geometry';

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useLocale } from './customer-locale';
-import { IconMoon, IconSun } from './legacy-icons';
+import { IconMoon, IconSun } from './icons';
 import {
   parseThemePreference as parsePreference,
   themePreferenceKey as preferenceKey,

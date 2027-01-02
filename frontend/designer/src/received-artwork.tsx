@@ -1,6 +1,6 @@
 import { useId } from 'preact/hooks';
 import { useLocale } from './customer-locale';
-import { IconCheck, IconCloudUpload } from './legacy-icons';
+import { IconCheck, IconCloudUpload } from './icons';
 import type { PositionId } from './model';
 
 export interface SentArtworkPlace {

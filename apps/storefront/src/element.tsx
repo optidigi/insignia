@@ -1,6 +1,6 @@
 import type { BuyerConfig } from './buyer';
 import { type BuyerConfigContext, fetchBuyerConfig, requestBuyerConfig } from './buyer-request';
-import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session';
+import { readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { trackCartFocus } from './cart-focus';
 import { isCustomized, LINE, shownLabel } from './cart-line';
 import {
@@ -600,8 +600,7 @@ if (!customElements.get('insignia-buyer')) customElements.define('insignia-buyer
 const CART_MUTATION = /\/cart\/(?:add|change|update|clear)(?:\.js)?$/;
 /** Whether this browser still holds a buyer session that may own the cart's accepted sets. */
 function hasBuyerSession(proxyBase: string) {
-  const storage = sharedBuyerStorage();
-  return !!(readBuyerSession(storage, proxyBase) ?? adoptTabSession(storage, proxyBase));
+  return !!readBuyerSession(sharedBuyerStorage(), proxyBase);
 }
 
 /**

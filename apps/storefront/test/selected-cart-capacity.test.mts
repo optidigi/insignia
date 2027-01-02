@@ -4,7 +4,7 @@ import type { CartRequest } from '../../../frontend/designer/src/runtime.ts';
 import type { DesiredGroup } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
-import { lineCarriers, requestUrl } from './support.mts';
+import { cartAnswer, lineCarriers, requestUrl } from './support.mts';
 
 const size = (id: string, value: string) => ({
   id,
@@ -80,7 +80,8 @@ function fixture(
       if (path.endsWith('/config')) return Response.json({ ...source, handle: 'shirt' });
       if (path === '/products/shirt.js')
         return Response.json({ variants: source.variants.map(({ id }) => ({ id: Number(id), price: 900 })) });
-      if (path.endsWith('/cart-state')) return Response.json({ groups: cartGroups, repairRequired: false });
+      if (path.endsWith('/cart-state'))
+        return Response.json(cartAnswer(JSON.parse(String(init.body)).lines, cartGroups));
       if (/\/designs\/[^/]+$/.test(path))
         return Response.json({ id: path.split('/').at(-1), version: 1, value: JSON.parse(String(init.body)).group });
       if (path.endsWith('/quote-proposals')) proposals.push(JSON.parse(String(init.body)));

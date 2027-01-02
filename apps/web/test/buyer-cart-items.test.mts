@@ -35,7 +35,7 @@ async function added(f: Fixture, key: string, body: object = {}): Promise<Line[]
   }));
 }
 async function ask(f: Fixture, lines: Line[], capability = f.session.capability) {
-  const response = await f.http('cart-state?items=1', { capability, lines });
+  const response = await f.http('cart-state', { capability, lines });
   assert.equal(response.status, 200, await response.clone().text());
   return BuyerCartItemsSchema.parse(await response.json());
 }
@@ -48,7 +48,7 @@ function forged(line: Line, change: Partial<ReturnType<typeof decodeHeaderV3>>, 
 }
 const otherSet = () => ({ setHex: randomUUID().replaceAll('-', '') });
 
-test('one bad line no longer hides the good ones, and an old browser still gets the whole-cart refusal (#1301)', {
+test('one bad line does not hide the good ones (#1301)', {
   skip,
 }, async (t) => {
   const f = await fixture(t, { artworkRetentionDays: 7 });
@@ -69,15 +69,6 @@ test('one bad line no longer hides the good ones, and an old browser still gets 
     "nothing is told about another session's items",
   );
   assert.equal(answer.renewable, false);
-  assert.equal((await f.http('cart-state', { capability: f.session.capability, lines: cart })).status, 409);
-  const plain = await f.http('cart-state', { capability: f.session.capability, lines: [good] });
-  assert.deepEqual(Object.keys(await plain.json()).sort(), [
-    'groups',
-    ...('labels' in answer ? ['labels'] : []),
-    'quoteId',
-    'renewable',
-    'repairRequired',
-  ]);
 });
 
 test('only what checkout certainly refuses is gone; a changed, paid or unreadable line is named (#1301)', {
@@ -125,8 +116,6 @@ test('an own item stays until its artwork ends before new prices would, and is g
   assert.deepEqual(states(late), ['mug0 gone']);
   assert.equal(late.renewable, false);
   assert.deepEqual(late.groups, [f.group], 'the design can still be opened to give it new artwork');
-  const old = await (await f.http('cart-state', { capability: f.session.capability, lines })).json();
-  assert.equal(old.renewable, true);
 });
 
 test('an own item whose price is still valid is named when its artwork ends too soon (#1301)', { skip }, async (t) => {
@@ -308,7 +297,7 @@ test('a cart still holding the old lines beside 64 new ones keeps only the new o
   const expired = await ask(f, split);
   assert.equal(expired.renewable, true);
   assert.deepEqual(expired.groups, answer.groups);
-  const more = await f.http('cart-state?items=1', {
+  const more = await f.http('cart-state', {
     capability: f.session.capability,
     lines: [...cart, { ...cart[0], key: 'one more' }],
   });

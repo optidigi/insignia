@@ -315,36 +315,6 @@ test('an earlier session’s item that can’t be ordered anymore is not mention
   });
 });
 
-test('a tab still holding its pre-#340 per-tab session moves it to the shared store and keeps its cart', async () => {
-  await withStorefront(async ({ openPage, sessions, cartStateCapabilities, owners }) => {
-    owners.set(carrierA, 'legacy.def');
-    const page = await openPage();
-    await page.evaluate(
-      (key) =>
-        sessionStorage.setItem(
-          key,
-          JSON.stringify({
-            capability: 'legacy.def',
-            sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000000',
-            expiresAt: new Date(Date.now() + 3600000).toISOString(),
-          }),
-        ),
-      SESSION_KEY,
-    );
-    const ui = await openDesigner(page);
-    await buildToReview(ui);
-    await ui.getByText('€180.00', { exact: true }).filter({ visible: true }).first().waitFor();
-    assert.equal(sessions(), 0, 'no new session is created');
-    assert.ok(cartStateCapabilities.every((capability) => capability === 'legacy.def'));
-    const stored = await page.evaluate(
-      (key) => [localStorage.getItem(key), sessionStorage.getItem(key)] as const,
-      SESSION_KEY,
-    );
-    assert.equal(record(JSON.parse(required(stored[0]))).capability, 'legacy.def');
-    assert.equal(stored[1], null, 'the per-tab copy is removed');
-  });
-});
-
 test('a new tab opening the cart-page review restores the design another tab added', async () => {
   await withStorefront(async ({ openPage, sessions, cartStateCapabilities, owners }) => {
     const first = await openPage();

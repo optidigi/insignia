@@ -48,6 +48,27 @@ export async function createStorefrontTestServer(config: InlineConfig = {}): Pro
   }
 }
 
+/** The server's `cart-state` answer when every line of a known design can stay. A line goes to the group with its variant. */
+export function cartAnswer<G extends { variants: { variantId: string }[] }>(
+  lines: readonly { key: string; variantId: string }[],
+  groups: readonly G[],
+  { renewable = false, ...rest }: { renewable?: boolean; quoteId?: string; labels?: Record<string, string> } = {},
+) {
+  const groupOf = (variantId: string) =>
+    Math.max(
+      0,
+      groups.findIndex(({ variants }) => variants.some((variant) => variant.variantId === variantId)),
+    );
+  return {
+    groups,
+    renewable,
+    ...rest,
+    items: lines.map(({ key, variantId }) =>
+      groups.length ? { key, state: 'keep', group: groupOf(variantId) } : { key, state: 'named' },
+    ),
+  };
+}
+
 /** A failed dependency bundle never settles its batches, so the wait is bounded. */
 const OPTIMIZER_SETTLE_LIMIT_MS = 10_000;
 async function settledWithin(work: Promise<void>, limitMs: number): Promise<void> {
