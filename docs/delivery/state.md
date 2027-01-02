@@ -29,7 +29,6 @@ Remove a line once it is done.
 
 - **Deleting a store's data, also at PostHog:** `insignia-erase-1230` uninstalled the app on 30 December at 12:54 UTC. Expected: Shopify's `shop/redact` around 1 January, our request to PostHog a day later, and the store's events gone around 11 January.
 - **Deleting website visitors who withdrew:** eleven test visitors withdrew on 1 January between 13:41 and 14:27 UTC. Expected: the worker has PostHog delete them a day later, and every row in `site_visitors` has `deleted_at`.
-- **What shoppers do in the Designer, per day:** the totals of 1 January of `insignia-hardening-eu-1125` and `insignia-790-repro-1212` reach PostHog on 2 January and match what the test round did.
 - **Owners' dashboard (owner):** each owner logs in once and sees "Production" and no merchants, and our own stores under Test.
 - **Next Shopify review:** watch purchase discovery [as described](shopify-review-resubmission.md#during-the-next-review). Shopify has yet to confirm how it classifies the Cart Transform price under its fee guidance ([1.1.9](shopify-review-resubmission.md#other-review-items)).
 
@@ -64,21 +63,21 @@ Outside the code: choose "Make fully visible" for the listing (until then only i
 
 `Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and settings. Record the identities of every manual production change here.
 
-**Production**, `app.insigniacustomizer.com`, host alias `prod`, Compose project `insignia-prod` ([layout](../../deployment/m5-runtime/README.md#live-layout)). All images follow `:stable` at `3b112dbea49585c2c79c8f61c9b5c9ce3974c84d`, tree `14386e13920bdf243274d6df8a70b07ba3042029`, released on 2 January 2027 ([tracker](https://github.com/optidigi/infra/commit/4ff750d0), [release run](https://github.com/optidigi/insignia/actions/runs/53235662409)). How far the server can go back is in the [rollback limits](../../deployment/m5-runtime/README.md#rollback-limits).
+**Production**, `app.insigniacustomizer.com`, host alias `prod`, Compose project `insignia-prod` ([layout](../../deployment/m5-runtime/README.md#live-layout)). All images follow `:stable` at `b574029d7551ad3eb5eeba849014faf73e0b1aa7`, tree `9c2c843a6de2ff290764541a085289ddb8db486d`, released on 2 January 2027 ([tracker](https://github.com/optidigi/infra/commit/11319352), [release run](https://github.com/optidigi/insignia/actions/runs/53281069735)). How far the server can go back is in the [rollback limits](../../deployment/m5-runtime/README.md#rollback-limits).
 
 | Component | Identity | Source |
 | --- | --- | --- |
 | Shopify Active version | `1321031106561`, profile `prod-release61-a981ec28-20270102`, source `a981ec28`. The sole Active version; web runs its profile. `moduleHash` `b6cc53dfc647dc09a1b1563ce31ccc239ddc869dd2835640cc59aa547a563bb8`. | [Binding](../../deployment/m5-runtime/prod-release61-a981ec28-20270102-release-binding.json), [infra #170](https://github.com/optidigi/infra/pull/170) |
 | Shopify rollback | Production release 55 `1320695103489`, profile `prod-release55-f5de6c5c-20270101`, with the same Functions and limits. Nothing further back. Never release [these versions](operating-model.md#never). | [Rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
 | Functions | Cart transform module `78ad9095…`, cart validation module `88b8a9ea…`. Both keep their registrations. | `4cfe9c8d46dba107539ed5ab331c8d707e0bf06d` |
-| Web | `ghcr.io/optidigi/insignia-web@sha256:4a553afd5238c472f32b5be879621acf5e3a414b18aa8d4b679df74d7b003226` | `3b112dbe` |
-| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:23d3732d1fea1191ae4eff8fd91e1988ded0692b3609ee30d9fad0d4199301e3` for both. Automatic shop erasure is enabled. | `3b112dbe` |
-| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:210b269daa9ebf62fc044e54833bd93d78db97bb22a3239370acc8998312bf32`. The Cloudflare Worker `insignia-alerts` that mails runs version `059b8aed`. [Don't put an older one back](../../deployment/alerts/README.md#a-pulse-through-posthog). | `3b112dbe` |
-| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:fcd71876a551768bd8f127eaa5bf89690553106881c9e80774e54916954cc715`. | `3b112dbe` |
+| Web | `ghcr.io/optidigi/insignia-web@sha256:bd0a887ff97042ad1fa96667f88e0c6d16bca37fd27ffba125133121bd92c611` | `b574029d` |
+| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:fe8440dfeb73c0a382e945cf66ed3300d971455f13cb8c0346b4db10cc84246c` for both. Automatic shop erasure is enabled. | `b574029d` |
+| Monitor | `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:1372dfd207da704443a8aee53454643c208bdf900fb18d6300b16e9645d1a0c0`. The Cloudflare Worker `insignia-alerts` that mails runs version `059b8aed`. [Don't put an older one back](../../deployment/alerts/README.md#a-pulse-through-posthog). | `b574029d` |
+| Host inspector | `insignia-prod-inspector.service` from `ghcr.io/optidigi/insignia-inspector-host@sha256:6932705bb98ebd203184d7d7c292b7fa83b0d75727446796f363e92d078a2cd2`. | `b574029d` |
 | Owners' dashboard | `insignia-prod-dashboard-1` from the web image, `dashboard.insigniacustomizer.com` behind Cloudflare Access. | [infra #146](https://github.com/optidigi/infra/pull/146) |
 | PostHog | EU, organization Insignia, with two projects: App (389261) and Website (429066). One server key reads and deletes in both. | [infra #149](https://github.com/optidigi/infra/pull/149), [#166](https://github.com/optidigi/infra/pull/166) |
 | Database | PostgreSQL 18.7. Application schema 126 through `20270102000100`, queue schema 49 (pg-boss 12.42.1). | [Rollback limits](../../deployment/m5-runtime/README.md#rollback-limits) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:fe7ab1830a4cdc4f2604a859100270a5b16c73617d22164f142c7f58d9cb9aac`. Its statistics are on ([turning them off](../../deployment/m5-runtime/README.md#the-websites-statistics-off-or-an-older-worker)). | `3b112dbe` |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:8aa9cfa9b6bb2df7084857234de072fd08d57ee992d2575a6f6b284b5667fdcc`. Its statistics are on ([turning them off](../../deployment/m5-runtime/README.md#the-websites-statistics-off-or-an-older-worker)). | `b574029d` |
 
 Only the owner's development and review stores are installed in production, among them the [test stores](#test-stores-and-test-orders).
 
