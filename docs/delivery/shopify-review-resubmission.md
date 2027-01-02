@@ -5,7 +5,7 @@ The owner decides when to resubmit ([active assignment](state.md#active-assignme
 Ready at Shopify, in the draft or its settings: the listing text, the pictures and video, and reviewer instructions v12. No country or currency limits are set, and the emergency contact is there. The protected customer data request stands as it was: order data for the app's own work, which covers the order note on a production sheet, and email addresses for the upload links. That form has no field for backups or PostHog. The old approval for `read_all_orders` shows "Access granted" without a way to give it back; the app doesn't ask for that scope.
 
 **Left to do.**
-- **Agent:** repeat the [checks below](#what-the-last-reviewer-found) on the live Shopify version; the last full pass was on production release 37.
+- **Agent:** finish the last test round of 2 January (Shopify's own checks, a reviewer, merchants and shoppers) and its fixes.
 - **Owner:** then resubmit, before about 29 January 2027, when Shopify's automatic check of 30 December expires. It still counts as passed after a newer Shopify version, and the page offers no way to run it again. Review the evidence and submit in the Partner Dashboard ([release record](#release-record)). The protected customer data request goes in with the submission.
 
 **Separate from the review (owner): terms update.** The terms promise 30 days' notice, by email or in the app, before any change. The fuller text on deletion and return is ready but not published: the item "Deletion and return" in `terms.html` and `voorwaarden.html` in [`b7ab8cdc`](https://github.com/optidigi/insignia/commit/b7ab8cdcea09212654e1cea97774d36a06ef50ad). Announce it first, then publish it.

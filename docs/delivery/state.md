@@ -6,7 +6,7 @@ This file owns what runs now, what is still unproven and what the owner or an op
 
 **The resubmission to Shopify.** Everything built for it is live ([deployed identities](#deployed-identities)).
 
-The walk-through as the reviewer [passed](shopify-review-resubmission.md#what-the-last-reviewer-found) on the live Shopify version. **Owner:** resubmit before about 29 January 2027, when Shopify's automatic check expires ([checklist](shopify-review-resubmission.md)).
+The walk-through as the reviewer [passed](shopify-review-resubmission.md#what-the-last-reviewer-found) on the live Shopify version. **Agent:** a last test round with merchants, shoppers and a reviewer, which files what it finds as issues. **Owner:** then resubmit before about 29 January 2027, when Shopify's automatic check expires ([checklist](shopify-review-resubmission.md)).
 
 No feature has gone to a share of stores yet.
 
