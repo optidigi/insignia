@@ -20,7 +20,7 @@ function validOverlay(input: unknown) {
 const items = (count: number) => ({ count, formattedCount: new Intl.NumberFormat('en').format(count) });
 
 describe('merchant-authored customer wording overlays', () => {
-  it('keeps saved retired-host wording readable alongside active customer wording', () => {
+  it('leaves saved wording of the removed host texts out', () => {
     const overlay = validOverlay({
       locale: 'en',
       messages: {
@@ -28,7 +28,7 @@ describe('merchant-authored customer wording overlays', () => {
         'customer:steps.review': { message: 'Check my design' },
       },
     });
-    expect(overlay.messages['customer:host.personalise']).toEqual({ message: 'Previously saved host wording' });
+    expect(Object.keys(overlay.messages)).toEqual(['customer:steps.review']);
     expect(createCustomerTranslator('en', { wordingOverlay: overlay }).t('customer:steps.review')).toBe(
       'Check my design',
     );
@@ -239,6 +239,7 @@ describe('merchant-authored customer wording overlays', () => {
       messages: {
         'customer:recovery.earlierSession': { message: 'From last time' },
         'customer:artwork.printQuality': { message: 'Too small' },
+        'common:counts.items': { one: '{{count}} piece', other: '{{count}} pieces' },
         'customer:artwork.printQualityLargerImage': { message: 'Too small, sorry' },
         'customer:steps.review': { message: 'Check it' },
       },
@@ -273,6 +274,7 @@ describe('merchant-authored customer wording overlays', () => {
         locale: 'en',
         messages: {
           'customer:artwork.printQuality': { message: 'Too small' },
+          'common:counts.items': { one: '{{count}} piece', other: '{{count}} pieces' },
           'customer:artwork.printQualityPixels': { message: 'We need {{width}} by {{height}} pixels.' },
         },
       }),
@@ -338,12 +340,12 @@ describe('merchant-authored customer wording overlays', () => {
     const translator = createCustomerTranslator('en-US', {
       wordingOverlay: validOverlay({
         locale: 'en-US',
-        messages: { 'common:resources.remove': { message: 'Remove {{resourceName}} & its copy' } },
+        messages: { 'customer:quantities.removeQuantity': { message: 'Remove {{selectionName}} & its copy' } },
       }),
     });
     const suppliedFilename = '<img src=x onerror=alert(1)> {{count}}';
 
-    expect(translator.t('common:resources.remove', { resourceName: suppliedFilename })).toBe(
+    expect(translator.t('customer:quantities.removeQuantity', { selectionName: suppliedFilename })).toBe(
       `Remove ${suppliedFilename} & its copy`,
     );
   });

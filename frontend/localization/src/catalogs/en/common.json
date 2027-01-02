@@ -7,14 +7,6 @@
     "done": "Done",
     "action": "Action"
   },
-  "resources": {
-    "remove": "Remove {{resourceName}}"
-  },
-  "counts": {
-    "items_one": "{{count}} item",
-    "items_other": "{{count}} items",
-    "exactTotal": "Total items: {{formattedCount}}"
-  },
   "summary": {
     "unavailable": "Unavailable"
   }

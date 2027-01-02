@@ -29,13 +29,8 @@ import {
 } from './customer-translations-workflow';
 import '../styles/merchant-translations.css';
 
-// Not offered: old developer-only copy (saved overlays stay readable), and what the storefront says before it has
-// read the shop's wording.
+// Not offered: what the storefront says before it has read the shop's wording.
 const unofferedCopy = new Set([
-  'customer:host.personalise',
-  'customer:host.savedDesigns',
-  'customer:host.openSaved',
-  'customer:host.startNew',
   'customer:recovery.companyBuyer',
   'customer:recovery.notCustomizableNow',
   'customer:recovery.impossible',
@@ -44,10 +39,6 @@ const unofferedCopy = new Set([
   'customer:recovery.itemGone',
   'customer:recovery.cantEdit',
   'customer:recovery.otherSession',
-  // An older Designer that doesn't know one of these drops all of the shop's wording in that language. Offer them
-  // once the app version with them is live everywhere.
-  'customer:artwork.lowResolution',
-  'customer:quantities.soldOut',
 ]);
 const CUSTOMER_WORDING_MANIFEST = allCustomerWording.filter(({ key }) => !unofferedCopy.has(key));
 

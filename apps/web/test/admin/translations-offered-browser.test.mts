@@ -17,7 +17,7 @@ test('Translations offers only text whose custom wording the storefront can show
   assert.equal(await f.page.getByText('Buying for a company message').count(), 0);
 });
 
-test('Translations leaves out a text the live Designer may not know, and a save keeps the other own texts', {
+test('Translations offers the low resolution and sold out labels, and a save keeps the other own texts', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t);
@@ -25,7 +25,10 @@ test('Translations leaves out a text the live Designer may not know, and a save 
     'customer:steps.review': { message: 'Check it' },
     'customer:artwork.printQualityPixels': { message: 'Use {{width}} by {{height}} pixels.' },
   };
-  const retired = { 'customer:artwork.printQuality': { message: 'May look rough.' } };
+  const retired = {
+    'customer:artwork.printQuality': { message: 'May look rough.' },
+    'customer:chrome.allViews': { message: 'Every view' },
+  };
   let saved: unknown;
   await f.page.route('**/api/admin/preferences', (route) => {
     const overlays = { en: { locale: 'en', messages: { ...own, ...retired } } };
@@ -38,9 +41,14 @@ test('Translations leaves out a text the live Designer may not know, and a save 
   await f.page.goto(`${f.base}/admin/settings/translations?locale=en&section=all`);
   await f.page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
   const search = f.page.locator('s-search-field input');
-  await search.fill('low resolution');
+  const label = f.page.getByText('Low resolution label', { exact: true });
+  await search.fill('sold out');
+  await f.page.getByText('Sold out', { exact: true }).first().waitFor();
+  await search.fill('low resolution label');
+  await label.waitFor();
+  await search.fill('low resolution note');
   await f.page.getByText('Low resolution note', { exact: true }).waitFor();
-  assert.equal(await f.page.getByText('Low resolution label', { exact: true }).count(), 0);
+  await label.waitFor({ state: 'detached' });
   const fields = f.page.getByRole('textbox', { name: 'English text' });
   assert.equal(await fields.count(), 1);
   assert.equal(await fields.inputValue(), 'Use {{width}} by {{height}} pixels.');
