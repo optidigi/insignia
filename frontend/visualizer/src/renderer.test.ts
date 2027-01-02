@@ -715,6 +715,17 @@ describe('imperative renderer boundary', () => {
     show({ ...logo, url: 'https://assets.test/final.png' });
     required(required(images[2]).onload).call(required(images[2]), new Event('load'));
     expect(frame.attrs.visible).toBe(false);
+    show({ ...logo, url: '/illustrations/editor-sample.png' });
+    expect(required(images[3]).src).toBe('/illustrations/editor-sample.png');
+    for (const url of [
+      'http://assets.test/a.png',
+      '//assets.test/a.png',
+      '/\\assets.test/a.png',
+      '/\t/assets.test/a.png',
+      'a.png',
+    ])
+      show({ ...logo, url });
+    expect(images).toHaveLength(4);
     show({ placementId: 'chest', kind: 'logo-later', bounds: logo.bounds });
     expect(frame.attrs.visible).toBe(true);
     renderer.destroy();
