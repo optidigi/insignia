@@ -88,8 +88,6 @@ function titleWords(value: string): string {
 
 const commonGroupLabels: Readonly<Record<string, string>> = Object.freeze({
   actions: 'Shared actions',
-  counts: 'Shared counts',
-  resources: 'Shared resources',
   summary: 'Shared status',
 });
 
@@ -286,6 +284,22 @@ const retiredKeys: ReadonlySet<string> = new Set([
   'customer:recovery.removeGroup',
   'customer:recovery.remainingItems',
   'customer:recovery.unavailableHelp',
+  'customer:chrome.allViews',
+  'customer:quantities.removeUnavailableToContinue',
+  'customer:quantities.option',
+  'customer:review.fullFilename',
+  'customer:validation.checkIssueCount',
+  'customer:artwork.addArtworkForPosition',
+  'customer:artwork.chooseArtworkForPosition',
+  'customer:artwork.adjustArtworkToFit',
+  'customer:artwork.choosePosition',
+  'common:resources.remove',
+  'common:counts.items',
+  'common:counts.exactTotal',
+  'customer:host.personalise',
+  'customer:host.savedDesigns',
+  'customer:host.openSaved',
+  'customer:host.startNew',
 ]);
 
 /** The same for saved wording with a placeholder its text no longer has: ours shows instead. */

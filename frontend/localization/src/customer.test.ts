@@ -54,9 +54,6 @@ describe('audience-scoped translators', () => {
       t('customer:recovery.busy'),
       t('customer:recovery.unavailable'),
       t('customer:host.discardHelp'),
-      t('customer:host.savedDesigns'),
-      t('customer:host.openSaved'),
-      t('customer:host.startNew'),
       t('customer:close.help'),
       t('customer:resume.help'),
     ];
@@ -64,7 +61,6 @@ describe('audience-scoped translators', () => {
       expect(text).toMatch(/personalizaci(ón|ones)/i);
       expect(text).not.toMatch(/diseño/i);
     }
-    expect(t('customer:host.startNew')).toBe(t('customer:resume.startNew'));
   });
 
   it('calls the whole a customization, never a design, in every language', () => {
@@ -88,12 +84,12 @@ describe('audience-scoped translators', () => {
     const pseudo = createCustomerTranslator('en-XA', { allowPseudoLocale: true });
 
     expect(
-      pseudo.t('customer:artwork.addArtworkForPosition', {
+      pseudo.t('customer:artwork.addPositionArtwork', {
         positionName: '<front & back>',
       }),
     ).toContain('<front & back>');
     expect(
-      pseudo.t('customer:artwork.addArtworkForPosition', {
+      pseudo.t('customer:artwork.addPositionArtwork', {
         positionName: '<front & back>',
       }),
     ).toMatch(/^［/);
@@ -101,7 +97,7 @@ describe('audience-scoped translators', () => {
   });
 
   it('stores a semantic message descriptor and renders it with the active translator', async () => {
-    const message = customerMessage('common:resources.remove', { resourceName: 'View' });
+    const message = customerMessage('customer:quantities.removeQuantity', { selectionName: 'View' });
     const controller = createCustomerLocaleController('en', { allowPseudoLocale: true });
 
     expect(controller.getSnapshot().message(message)).toBe('Remove View');
@@ -109,8 +105,8 @@ describe('audience-scoped translators', () => {
 
     expect(controller.getSnapshot().message(message)).toMatch(/^［/);
     expect(message).toEqual({
-      key: 'common:resources.remove',
-      args: [{ resourceName: 'View' }],
+      key: 'customer:quantities.removeQuantity',
+      args: [{ selectionName: 'View' }],
     });
     expect(Object.isFrozen(message)).toBe(true);
     expect(Object.isFrozen(message.args)).toBe(true);
@@ -134,16 +130,16 @@ describe('audience-scoped translators', () => {
     });
     const unsafeLookup = translator.t as unknown as (key: string, values?: unknown) => string;
 
-    expect(unsafeLookup('common:resources.remove')).toBe('Unavailable');
+    expect(unsafeLookup('customer:quantities.removeQuantity')).toBe('Unavailable');
     expect(
-      unsafeLookup('common:resources.remove', {
-        resourceName: { html: '<img src=x onerror=alert(1)>' },
+      unsafeLookup('customer:quantities.removeQuantity', {
+        selectionName: { html: '<img src=x onerror=alert(1)>' },
       }),
     ).toBe('Unavailable');
     expect(unsafeLookup('customer:quantities.quantityCount', { count: 'two' })).toBe('Unavailable');
     expect(missingKeys).toEqual([
-      'common:resources.remove',
-      'common:resources.remove',
+      'customer:quantities.removeQuantity',
+      'customer:quantities.removeQuantity',
       'customer:quantities.quantityCount',
     ]);
   });
@@ -152,13 +148,13 @@ describe('audience-scoped translators', () => {
     const translator = createCustomerTranslator('en');
     const filename = '<img src=x onerror=alert(1)>.png';
 
-    expect(translator.t('common:resources.remove', { resourceName: filename })).toBe(`Remove ${filename}`);
+    expect(translator.t('customer:quantities.removeQuantity', { selectionName: filename })).toBe(`Remove ${filename}`);
   });
 
   it('preserves merchant content containing translation-like syntax literally', () => {
     const translator = createCustomerTranslator('en');
     const filename = '$t(common:actions.close) {{count}} <logo>.svg';
-    expect(translator.t('common:resources.remove', { resourceName: filename })).toBe(`Remove ${filename}`);
+    expect(translator.t('customer:quantities.removeQuantity', { selectionName: filename })).toBe(`Remove ${filename}`);
   });
 
   it('does not expose a half-prepared language to subscribers', async () => {

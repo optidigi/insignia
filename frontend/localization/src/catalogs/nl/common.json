@@ -7,14 +7,6 @@
     "done": "Klaar",
     "action": "Actie"
   },
-  "resources": {
-    "remove": "{{resourceName}} verwijderen"
-  },
-  "counts": {
-    "items_one": "{{count}} artikel",
-    "items_other": "{{count}} artikelen",
-    "exactTotal": "Totaal aantal artikelen: {{formattedCount}}"
-  },
   "summary": {
     "unavailable": "Niet beschikbaar"
   }
