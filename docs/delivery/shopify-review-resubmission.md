@@ -20,15 +20,13 @@ Every fault is fixed and live in production. Check each again on the version tha
 | 2.1.1 Artwork | **Browse files** closed the uploader without a usable file chooser | The chooser opens, cancelling keeps the uploader open, and a chosen file lands on the design |
 | 4.5.4, 4.5.5 Reviewer access | | Follow the instructions from an independent session, in the Shopify admin and in the store. Nothing outside Shopify may ask for a login |
 
-**Last full pass:** on production release 37, 30 December: the table above, part A up to checkout, and part B in `insignia-review-1229` with a paid test order, but without a fresh install or first publish. Shopify's AI self review showed no clear failure, and its automatic check passed. The last part B with a fresh install was on release 31.
+**Last full pass:** on Shopify version 61, 2 January 2027: the table above, part A up to checkout, and part B in the new store `insignia-review-0102`, from a fresh install and a first publish to a paid test order. Everything worked as written. Shopify's page says "Ready to submit"; its automatic check and AI self review passed on 30 December, on release 37.
 
-**Not checked:** the native Safari file chooser on macOS and iOS (the same steps passed in Playwright's WebKit; the owner chose to skip Safari unless a Mac or iPhone becomes available), and opening the Shopify admin with a reviewer's own login.
+**Not checked:** dragging a placement by mouse in the live editor (a browser test covers it), the native Safari file chooser on macOS and iOS (the same steps passed in Playwright's WebKit; the owner chose to skip Safari unless a Mac or iPhone becomes available), and opening the Shopify admin with a reviewer's own login.
 
 ## Reviewer instructions
 
 Shopify's draft has **v12**. A copy is outside Git because it is private: `~/insignia-qa/shopify-review/block-v12.txt` on the operator host. The store password is only in Shopify. Part A uses the product on `insignia-rewrite-dev`, which sells in the United States only and has no country selector: USD 10.00 plus USD 5.00 for a print, two pieces for USD 30.00. Part B uses the reviewer's own store and covers countries, orders and plans.
-
-The last walk-through followed v11; v12 adds the order of the parts, the language of the button names and that a print is a chosen product option, not a fee.
 
 ## During the next review
 
