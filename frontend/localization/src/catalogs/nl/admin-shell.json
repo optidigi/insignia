@@ -122,7 +122,6 @@
       "columnsFor": "Kolommen voor {{tableName}}"
     }
   },
-  "hostBack": "Terug naar {{destination}}",
   "errors": {
     "shopifyBusy": "Shopify is op dit moment druk, dus er is niets gewijzigd. Wacht een paar seconden en probeer het opnieuw.",
     "productAccess": "Hiervoor heb je in Shopify de machtiging Producten nodig. Vraag de winkeleigenaar om die aan je account te geven.",

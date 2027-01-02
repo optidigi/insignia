@@ -398,7 +398,6 @@
     "copySetupToProducts": "Copy setup to products",
     "copySetupToProductsProOnly": "Copy setup to products (Insignia Pro)",
     "discardChanges": "Discard changes",
-    "saveDraft": "Save draft",
     "undo": "Undo",
     "redo": "Redo",
     "editorPanels": "Editor panels",
@@ -451,8 +450,6 @@
     "viewName": "View name",
     "shownToCustomersForExampleFrontOrBack": "Shoppers see this name as written. For example, Front or Back.",
     "removeView": "Remove view",
-    "publishPreview": "Publish preview",
-    "localPreviewOnlyShopifyIsnTUpdated": "Local preview only. Shopify isn’t updated.",
     "discardChanges2": "Discard changes?",
     "yourChangesSinceTheLastSaveWillBeLost": "Your changes since the last save will be lost.",
     "leaveWithoutSaving": "Leave without saving?",
@@ -554,9 +551,6 @@
       "geometryInputBeforeSelection": "Enter a position or size before changing selection.",
       "geometryInputRequired": "Enter a position or size.",
       "invalidSetup": "Check the highlighted settings before saving.",
-      "storageSaveFailed": "Your browser could not save this draft. Keep this page open and try again.",
-      "draftSaved": "Draft saved in this browser tab.",
-      "publishSucceeded": "Published in preview. Your Shopify store is unchanged.",
       "changesDiscarded": "Changes discarded.",
       "positionReverted": "Position input reverted.",
       "placementCopied": "Placement copied with its settings. Review alignment on this view."
@@ -597,7 +591,6 @@
     "priceForSize": "Price for {{sizeName}}",
     "setPricesForEachSize": "Set prices for each decoration size.",
     "status": {
-      "previewPublished": "Preview published",
       "draftChanges": "Draft changes",
       "draft": "Draft"
     },
@@ -678,10 +671,6 @@
     "publishHeadings": {
       "finishSetup": "Finish setup before publishing",
       "publishSetup": "Publish customization?"
-    },
-    "publishQuestions": {
-      "replacePublishedPreview": "Replace the published preview with this setup? Later edits stay in a draft until published.",
-      "publishPreview": "Publish this setup as the preview? Later edits stay in a draft until published."
     },
     "removeDialog": {
       "viewHeading": "Remove view?",

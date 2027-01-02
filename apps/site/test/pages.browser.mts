@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { LIST_PRICES } from '@insignia/contracts/list-prices';
 import { chromium } from 'playwright';
 import { startPreview, visit } from './preview.mts';
 
@@ -28,6 +29,18 @@ test('pages offer localized navigation, support and legal information without Ja
         assert.ok(links.includes(target), route + ' needs ' + target);
       }
     }
+  }
+});
+test('the dated terms name what the plans cost', async (t) => {
+  const { origin, stop } = await startPreview();
+  t.after(stop);
+  for (const [address, decimal] of [
+    ['/terms', '.'],
+    ['/nl/voorwaarden', ','],
+  ] as const) {
+    const terms = await (await fetch(origin + address)).text();
+    for (const price of Object.values(LIST_PRICES))
+      assert.ok(terms.includes(`US$${price.replace('.', decimal)} `), `${address} needs ${price}`);
   }
 });
 test('the features list opens on request, also without JavaScript', async (t) => {

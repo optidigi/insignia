@@ -95,14 +95,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const activeCreation = useRef(false);
   useEffect(() => {
     let disposeActions: (() => void) | undefined;
-    if (document.documentElement.dataset.previewSetupCopy === 'true') setSetupCopyAvailable(true);
-    else {
-      try {
-        disposeActions = installSelectedProductActions(() => setupCopy.current);
-        setSetupCopyAvailable(true);
-      } catch {
-        setSetupCopyAvailable(false);
-      }
+    try {
+      disposeActions = installSelectedProductActions(() => setupCopy.current);
+      setSetupCopyAvailable(true);
+    } catch {
+      setSetupCopyAvailable(false);
     }
     const previewError = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;

@@ -422,7 +422,6 @@
     "copySetupToProducts": "Copia la configurazione nei prodotti",
     "copySetupToProductsProOnly": "Copia la configurazione nei prodotti (Insignia Pro)",
     "discardChanges": "Annulla le modifiche",
-    "saveDraft": "Salva bozza",
     "undo": "Annulla",
     "redo": "Ripeti",
     "editorPanels": "Pannelli dell'editor",
@@ -475,8 +474,6 @@
     "viewName": "Nome della vista",
     "shownToCustomersForExampleFrontOrBack": "I clienti vedono questo nome così come è scritto. Ad esempio, davanti o retro.",
     "removeView": "Rimuovi la vista",
-    "publishPreview": "Pubblica l'anteprima",
-    "localPreviewOnlyShopifyIsnTUpdated": "Solo anteprima locale. Shopify non viene aggiornato.",
     "discardChanges2": "Annullare le modifiche?",
     "yourChangesSinceTheLastSaveWillBeLost": "Le modifiche apportate dopo l'ultimo salvataggio andranno perse.",
     "leaveWithoutSaving": "Uscire senza salvare?",
@@ -582,9 +579,6 @@
       "geometryInputBeforeSelection": "Inserisci una posizione o una dimensione prima di cambiare selezione.",
       "geometryInputRequired": "Inserisci una posizione o una dimensione.",
       "invalidSetup": "Controlla le impostazioni evidenziate prima di salvare.",
-      "storageSaveFailed": "Il browser non è riuscito a salvare questa bozza. Tieni aperta la pagina e riprova.",
-      "draftSaved": "Bozza salvata in questa scheda del browser.",
-      "publishSucceeded": "Pubblicata nell'anteprima. Il negozio Shopify non è stato modificato.",
       "changesDiscarded": "Modifiche annullate.",
       "positionReverted": "La posizione inserita è stata ripristinata.",
       "placementCopied": "Posizione copiata con le relative impostazioni. Controlla l'allineamento in questa vista."
@@ -628,7 +622,6 @@
     "priceForSize": "Prezzo per {{sizeName}}",
     "setPricesForEachSize": "Imposta i prezzi per ogni dimensione di decorazione.",
     "status": {
-      "previewPublished": "Anteprima pubblicata",
       "draftChanges": "Modifiche alla bozza",
       "draft": "Bozza"
     },
@@ -712,10 +705,6 @@
     "publishHeadings": {
       "finishSetup": "Completa la configurazione prima di pubblicare",
       "publishSetup": "Pubblicare la personalizzazione?"
-    },
-    "publishQuestions": {
-      "replacePublishedPreview": "Sostituire l'anteprima pubblicata con questa configurazione? Le modifiche successive resteranno in bozza fino alla pubblicazione.",
-      "publishPreview": "Pubblicare questa configurazione come anteprima? Le modifiche successive resteranno in bozza fino alla pubblicazione."
     },
     "removeDialog": {
       "viewHeading": "Rimuovere la vista?",

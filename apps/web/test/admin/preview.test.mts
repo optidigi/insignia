@@ -35,7 +35,7 @@ test('local preview uses synthetic reads and never forwards commands or producti
   assert.ok(origin, 'built local preview starts without any production connection');
   const products = await fetch(`${origin}/api/admin/products`);
   assert.equal(products.status, 200);
-  assert.match(await products.text(), /Cotton crewneck — local sample/);
+  assert.match(await products.text(), /Synthetic selected hoodie/);
   assert.equal((await fetch(`${origin}/api/admin/products/111/config`, { method: 'PUT', body: '{}' })).status, 405);
   assert.equal((await fetch(`${origin}/api/webhooks/orders`, { method: 'POST', body: '{}' })).status, 405);
   assert.equal((await fetch(`${origin}/proxy/v1/config`)).status, 404);

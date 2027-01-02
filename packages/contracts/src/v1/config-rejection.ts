@@ -35,3 +35,16 @@ export const CONFIG_REJECTION_CODES = [
   'INSTALLATION_CHANGED',
 ] as const;
 export type ConfigRejectionCode = (typeof CONFIG_REJECTION_CODES)[number];
+
+/** The admin translates the code; the English `reason` is only for logs and API clients. */
+export const PUBLISH_ELIGIBILITY_CODES = [
+  'PLAN_FEATURE_REQUIRED',
+  'LOGO_LATER_PLAN_REQUIRED',
+  'FREE_PRODUCT_TAKEN',
+  'PUBLICATION_UNAVAILABLE',
+  'REQUIRED_MODE_REQUIRED',
+  'SHOP_CURRENCY_CHANGED',
+  'LEAN_PRICING_INVALID',
+  'GIFT_CARD_UNSUPPORTED',
+] as const satisfies readonly ConfigRejectionCode[];
+export type PublishEligibilityCode = (typeof PUBLISH_ELIGIBILITY_CODES)[number];

@@ -1,3 +1,4 @@
+import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_PIXELS } from '@insignia/contracts/artwork-file';
 import type { Print } from '@insignia/designer';
 import { centimetres, fitSize, lowResolution } from '@insignia/visualizer/fit';
 import type { RefObject } from 'preact';
@@ -414,7 +415,7 @@ export function Home({ language }: { language: Lang }) {
     image.src = url;
     await image.decode();
     const { naturalWidth: width, naturalHeight: height } = image;
-    if (width * height > 50000000 || Math.max(width, height) > 12000) throw new Error();
+    if (width * height > ARTWORK_MAX_PIXELS || Math.max(width, height) > ARTWORK_MAX_EDGE_PX) throw new Error();
     return {
       name: file.name,
       width,

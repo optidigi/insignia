@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { build } from '../../../../frontend/admin/node_modules/esbuild/lib/main.js';
 
 test('real Polaris setup is keyboard accessible at 320px and reload retains read-only custody', {
   timeout: 30000,

@@ -109,8 +109,6 @@
       "details": "Détails de la technique",
       "name": "Nom de la technique",
       "nameHelp": "Ce nom s’affiche lorsque les clients choisissent une technique de personnalisation.",
-      "explanation": "Note dans la bibliothèque (facultative)",
-      "explanationHelp": "Cette note s’affiche uniquement dans la bibliothèque des techniques.",
       "defaultPricing": "Tarification par défaut",
       "pricing": "Tarification",
       "productAvailability": "Disponibilité du produit",
@@ -135,21 +133,17 @@
       "nameRequired": "Saisissez un nom de technique de 80 caractères maximum.",
       "duplicateWarning": "Une technique porte déjà ce nom. Choisissez un nom différent pour que vos clients puissent les distinguer.",
       "duplicateWarningShort": "Une technique porte déjà ce nom. Choisissez-en un autre si vos clients doivent les distinguer.",
-      "defaultsDescription": "Les valeurs par défaut sont copiées lorsqu’une technique est ajoutée à un produit. Les prix des produits existants ne changent pas.",
       "productPricingDescription": "Définissez les prix de chaque emplacement et de chaque taille de visuel pour chaque produit.",
-      "fixedPriceDescription": "Les nouvelles configurations de produit reprendront le même prix pour chaque emplacement et chaque taille du visuel.",
       "productSpecificDescription": "Gérez les prix sur chaque produit. Les emplacements sans prix ne peuvent pas être proposés aux clients.",
       "duplicateDescription": "La description et les paramètres de tarification sont copiés. Les emplacements des produits et leurs prix propres doivent être configurés séparément.",
       "leaveHeading": "Abandonner les modifications non enregistrées ?",
       "leaveDescription": "Vos modifications non enregistrées de cette technique seront perdues.",
-      "leaveSavedData": "Les configurations de produit et les commandes existantes resteront inchangées.",
       "leaveCurrentChanges": "Vos autres modifications non enregistrées de cette technique seront également abandonnées.",
       "setupLimitReached": "La limite de {{formattedCount}} techniques est atteinte. Supprimez une technique avant d’en créer une autre.",
       "needsSetupCount_one": "{{formattedCount}} à configurer",
       "needsSetupCount_many": "{{formattedCount}} à configurer",
       "needsSetupCount_other": "{{formattedCount}} à configurer",
       "productPageRange": "{{first}}–{{last}} sur {{formattedCount}}",
-      "unsavedChanges": "Modifications non enregistrées de la technique",
       "removeOneHeading": "Supprimer {{methodName}} ?",
       "removeManyHeading_one": "Supprimer {{formattedCount}} technique sélectionnée ?",
       "removeManyHeading_many": "Supprimer {{formattedCount}} techniques sélectionnées ?",
@@ -217,8 +211,5 @@
     "backToMethods": "Retour aux techniques",
     "previousProducts": "Résultats de produits précédents",
     "nextProducts": "Résultats de produits suivants"
-  },
-  "library": {
-    "loading": "Chargement des techniques de personnalisation"
   }
 }

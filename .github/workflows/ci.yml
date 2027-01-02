@@ -109,7 +109,7 @@ jobs:
         if: steps.route.outputs.route == 'full'
         run: |
           tar -czf "$RUNNER_TEMP/workspace-build.tar.gz" \
-            apps/*/dist apps/web/.astro packages/*/dist frontend/*/dist frontend/*/dist-library frontend/admin/.astro \
+            apps/*/dist apps/web/.astro packages/*/dist frontend/*/dist frontend/*/dist-library \
             extensions/insignia-theme/assets/insignia-*.js extensions/insignia-theme/assets/insignia-*.css
       - name: Share the build with every later job
         if: steps.route.outputs.route == 'full'
