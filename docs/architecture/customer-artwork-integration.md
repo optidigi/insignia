@@ -6,7 +6,7 @@ Specification: [§15](../specification.md#15-product-setup-orders-and-settings).
 
 ## Until when the customer can change it
 
-A customer can fill an empty place, and change that artwork until the store takes it. After that, replacing it is up to the merchant. The turn also ends when the merchant replaces the file, production is locked or the order is cancelled. A customer's change based on an outdated version is refused. Customers stop at artwork version 500, so that the merchant always has versions left.
+A customer can fill an empty place, and change that artwork until the store takes it. After that, replacing it is up to the merchant. The turn also ends when the merchant replaces the file or the order is cancelled. A customer's change based on an outdated version is refused. Customers stop at artwork version 500, so that the merchant always has versions left.
 
 **The store takes a file** (`customer_artwork_submissions.taken_at`) when it gets the link of the customer's current file: an original download, alone or for the ZIP, or the image for a production sheet.
 

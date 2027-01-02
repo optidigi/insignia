@@ -164,7 +164,7 @@ The last two name the products: the first three in cart order, equal titles once
 
 **Over the limit** Shopify doesn't run Validation, for any cart, also one without Insignia products. A shopper can also cause this with long made-up `_insignia_line_v3` properties. Shopify's answer is then a 422, as measured with another app's Validation.
 
-- With `blockOnFailure` on, as on every store that sells customized products, checkout is blocked with Shopify's own error (accepted by the owner).
+- With `blockOnFailure` on, as on every store that sells customized products, checkout is blocked with Shopify's own error. Accepted.
 - With `blockOnFailure` off, checkout continues unchecked: a plain product could be bought that must be customized, and a line whose signature is no longer valid, without its surcharge. A new store has it off while it waits, but can't publish then. Later only a merchant can turn it off, in Shopify's checkout settings. Signing then stops: both Functions are read before every acceptance and renewal, that reading is at most 30 seconds old at the signature, and the next publish turns blocking on again. A set signed before that keeps its signed price in Transform until its last day.
 
 ## Implementation owners and vectors
