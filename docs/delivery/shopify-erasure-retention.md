@@ -21,7 +21,7 @@ The digest key (`shop_privacy_proof_key`) is made by the finalizer migration, in
 
 ## Backups
 
-A backup from before an erasure still holds the data. Keep fresh [restore exclusions](../../scripts/privacy/restore-exclusions.md) for every backup that can still be restored; backups are deleted after at most [seven days](state.md#the-nightly-backup). The exclusions cover privacy erasures only. Webhook bodies that expired in the ordinary way are left to the restored copy's own retention, which the restore procedure runs before readiness.
+A backup from before an erasure still holds the data. Keep fresh [restore exclusions](../../scripts/privacy/restore-exclusions.md) for every backup that can still be restored; backups are deleted after at most [seven days](../../deployment/m5-runtime/README.md#the-nightly-backup). The exclusions cover privacy erasures only. Webhook bodies that expired in the ordinary way are left to the restored copy's own retention, which the restore procedure runs before readiness.
 
 ## Webhook bodies
 

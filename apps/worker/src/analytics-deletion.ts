@@ -37,7 +37,7 @@ function personsApi({ env, fetch: send = fetch }: Input, project: string | undef
 }
 type Api = ReturnType<typeof personsApi>;
 
-/** Deletes an erased store's persons, with their events, from PostHog (specification §13.3). */
+/** Deletes an erased store's persons, with their events, from PostHog (docs/architecture/usage-statistics.md). */
 export function createAnalyticsDeletion(
   input: Input & {
     store: Pick<StoreAnalyticsRepository, 'claimDeletion' | 'rememberDeletedPerson' | 'settleDeletion'>;

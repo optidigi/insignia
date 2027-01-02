@@ -17,8 +17,8 @@ const merchant =
 
 /**
  * Tells our server one code about the use of the Designer with a few details from closed lists, or the place of a
- * crash (specification §13.3). No ID, product, cart, storage or address goes with it. Returns at once, never throws
- * and never tries again.
+ * crash (docs/architecture/usage-statistics.md). No ID, product, cart, storage or address goes with it. Returns
+ * at once, never throws and never tries again.
  */
 function report(body: DesignerPageReport | { error: BrowserError }): void {
   if (merchant || !globalThis.insigniaUsage) return;
