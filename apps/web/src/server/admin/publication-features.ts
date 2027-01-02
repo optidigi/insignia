@@ -1,24 +1,22 @@
 import type { EntitlementProjection } from '@insignia/application';
-import type { MerchantDraft } from '@insignia/contracts';
+import { type MerchantDraft, PLAN_RULES } from '@insignia/contracts';
 import type { Eligibility } from '../merchant-config.ts';
 import { configStage } from './config-timing.ts';
 
-export type FeatureRules = { base: string; required: string; logoLater: string; options: string; pricing: string };
 export type PublicationFeatureDecision =
   { allowed: true } | { allowed: false; code: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED'; reason: string };
 
 export function publicationFeatures(
   entitlement: EntitlementProjection,
-  rules: FeatureRules,
   draft: Pick<MerchantDraft, 'mode' | 'productionOptions' | 'pricingRules'> & {
     placements: readonly Pick<MerchantDraft['placements'][number], 'logoLaterAllowed'>[];
   },
 ): PublicationFeatureDecision {
-  const needed = [rules.base];
-  if (draft.mode === 'required') needed.push(rules.required);
-  if (draft.placements.some((item) => item.logoLaterAllowed)) needed.push(rules.logoLater);
-  if (draft.productionOptions.length) needed.push(rules.options);
-  if (draft.pricingRules.length) needed.push(rules.pricing);
+  const needed: string[] = [PLAN_RULES.base];
+  if (draft.mode === 'required') needed.push(PLAN_RULES.required);
+  if (draft.placements.some((item) => item.logoLaterAllowed)) needed.push(PLAN_RULES.logoLater);
+  if (draft.productionOptions.length) needed.push(PLAN_RULES.options);
+  if (draft.pricingRules.length) needed.push(PLAN_RULES.pricing);
   const usable =
     entitlement.freshness === 'fresh' &&
     entitlement.active &&
@@ -26,7 +24,7 @@ export function publicationFeatures(
     entitlement.qualifyingUsageDisposition === 'NOT_METERED';
   const missing = needed.filter((feature) => !entitlement.features.includes(feature));
   if (usable && !missing.length) return { allowed: true };
-  if (usable && missing.length === 1 && missing[0] === rules.logoLater)
+  if (usable && missing.length === 1 && missing[0] === PLAN_RULES.logoLater)
     return {
       allowed: false,
       code: 'LOGO_LATER_PLAN_REQUIRED',
@@ -54,12 +52,11 @@ export const PLACES_TAKEN_REASON = 'Product limit reached. Upgrade your plan to 
 export async function publicationEligibility(
   input: {
     entitlement: EntitlementProjection;
-    rules: FeatureRules;
     draft: MerchantDraft;
     productId: string;
   } & IncludedReads,
 ): Promise<Eligibility> {
-  const features = publicationFeatures(input.entitlement, input.rules, input.draft);
+  const features = publicationFeatures(input.entitlement, input.draft);
   if (!features.allowed) return features;
   const places = input.entitlement.includedProducts;
   if (places === null) return { allowed: true, reason: null };

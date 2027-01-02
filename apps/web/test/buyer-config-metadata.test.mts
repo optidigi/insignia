@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BuyerConfigSchema, MerchantPresentationSchema, releaseCartCapacity } from '@insignia/contracts';
+import { BUYER_CART_CAPACITY, BuyerConfigSchema, MerchantPresentationSchema } from '@insignia/contracts';
 import type { PublishedConfig } from '@insignia/domain';
+import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createBuyerServices } from '../src/server/buyer/service.ts';
 import { fixtureCore } from './admin/support/durable-core.mts';
 import { fixtureTransaction } from './admin/support/fixtures.mts';
@@ -120,7 +121,6 @@ function fixture(
     transactions: { run: async (work) => work(fixtureTransaction) },
   });
   const service = createBuyerServices({
-    cartCapacity: releaseCartCapacity(32),
     storeConversions: async () => [],
     core,
     guest: buyerFixture({ guest: { resolve: async () => scope, resolveShop: async () => scope } }).guest,
@@ -196,10 +196,19 @@ test('a published Lean configuration without selected authoring state exports ac
     { placementId: 'front', methodId: 'print', stepId: 'large', minor: '0' },
   ]);
   assert.deepEqual(result.wording, f.wording);
-  // Only on request: older browsers refuse a field they don't know.
-  assert.equal(result.cartCapacity, undefined);
-  const limited = await f.service.config(new Request('https://app.example/config?country=US&limits=1'));
-  assert.deepEqual(BuyerConfigSchema.parse(limited).cartCapacity, releaseCartCapacity(32));
+  // Only the pages of releases 47 and 55 ask for the limits. The handler checks its own answer.
+  for (const [query, cartCapacity] of [
+    ['', undefined],
+    ['&limits=1', BUYER_CART_CAPACITY],
+  ] as const) {
+    const answer = await handleBuyerRequest(
+      new Request(`https://app.example/config?country=US${query}`),
+      f.service,
+      'config',
+    );
+    assert.equal(answer.status, 200);
+    assert.deepEqual(BuyerConfigSchema.parse(await answer.json()).cartCapacity, cartCapacity);
+  }
   assert.deepEqual(result.variants, f.catalog.variants);
   assert.deepEqual(result.geometry, f.geometry);
   assert.deepEqual(result.imageUrls, { photo: 'https://captured.example.test/frozen.png?signature=1' });

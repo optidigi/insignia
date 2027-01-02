@@ -1,9 +1,4 @@
-import {
-  bindProviderSubscription,
-  type EntitlementPolicyConfig,
-  projectEntitlement,
-  validEntitlementPolicy,
-} from '@insignia/application';
+import { bindProviderSubscription, type EntitlementPolicyConfig, projectEntitlement } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import type { UsageTracking } from '@insignia/observability';
@@ -13,26 +8,8 @@ import { keepStorePlan } from '../store-plan.ts';
 import { createMerchantBillingReader } from './billing.ts';
 import type { AdminActor, AdminServices } from './contracts.ts';
 import type { MerchantCatalog } from './merchant-catalog.ts';
-import { type FeatureRules, goneProductsRead, publicationEligibility } from './publication-features.ts';
+import { goneProductsRead, publicationEligibility } from './publication-features.ts';
 import type { StaffSessions } from './staff-session.ts';
-
-export function featurePolicy(
-  env: NodeJS.ProcessEnv,
-): { catalog: EntitlementPolicyConfig; features: FeatureRules } | null {
-  if (!env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON || !env.INSIGNIA_M5_FEATURES_JSON) return null;
-  const catalog = JSON.parse(env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON) as EntitlementPolicyConfig;
-  const features = JSON.parse(env.INSIGNIA_M5_FEATURES_JSON) as FeatureRules;
-  if (
-    !catalog ||
-    !validEntitlementPolicy(catalog) ||
-    !features ||
-    ['base', 'required', 'logoLater', 'options', 'pricing'].some(
-      (key) => typeof features[key as keyof FeatureRules] !== 'string' || !features[key as keyof FeatureRules],
-    )
-  )
-    throw new Error('Admin entitlement policy invalid');
-  return { catalog, features };
-}
 
 type IncludedProducts = NonNullable<AdminServices['includedProducts']>;
 const PAGE = 50;
@@ -41,7 +18,7 @@ const SEARCH_BATCHES = 5;
 type Commerce = {
   appId: string;
   appHandle: string;
-  policy: { catalog: EntitlementPolicyConfig; features: FeatureRules };
+  policy: EntitlementPolicyConfig;
   partner: ReturnType<typeof createActiveSubscriptionClient>;
 };
 
@@ -82,7 +59,7 @@ export function createMerchantEntitlement({
     ? createMerchantBillingReader({
         appId: configured.appId,
         appHandle: configured.appHandle,
-        policy: configured.policy.catalog,
+        policy: configured.policy,
         now,
         products: {
           included: (actor, places, inForce) =>
@@ -110,7 +87,7 @@ export function createMerchantEntitlement({
     const gone = goneProductsRead((productNumbers) => catalog.presence(actor, productNumbers));
     const bound = await subscription(actor, configured);
     return async (draft, productId) => {
-      const entitlement = projectEntitlement(bound, configured.policy.catalog, {
+      const entitlement = projectEntitlement(bound, configured.policy, {
         appId: configured.appId,
         shopId: actor.shopId,
         tenantShopId: actor.tenantShopId,
@@ -120,7 +97,6 @@ export function createMerchantEntitlement({
       });
       return publicationEligibility({
         entitlement,
-        rules: configured.policy.features,
         draft,
         productId,
         included: (places) => core.includedProducts.read(shopScope(actor), places),

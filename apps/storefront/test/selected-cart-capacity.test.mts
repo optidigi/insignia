@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BUYER_CART_CAPACITY, type BuyerCartCapacity } from '@insignia/contracts';
 import type { CartRequest } from '../../../frontend/designer/src/runtime.ts';
 import type { DesiredGroup } from '../src/buyer.ts';
 import { shirtConfig } from './buyer-configs.mts';
@@ -44,7 +43,6 @@ function fixture(
     ordinary?: number;
     proposalError?: unknown;
     company?: boolean;
-    cartCapacity?: BuyerCartCapacity;
   } = {},
 ) {
   const routes: string[] = [];
@@ -59,9 +57,8 @@ function fixture(
   }));
   for (let index = 0; index < (options.ordinary ?? 0); index++)
     items.push({ key: `ordinary-${index}`, variant_id: 5000 + index, quantity: 1, properties: {} } as never);
-  const config = { ...source, ...(options.cartCapacity && { cartCapacity: options.cartCapacity }) };
   const live = createLiveDesignerPorts({
-    source: config,
+    source,
     productId: '111',
     proxyBase: '/apps/insignia',
     cartRoot: '/',
@@ -80,7 +77,7 @@ function fixture(
           sessionId: '11111111-1111-4111-8111-111111111111',
           expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
-      if (path.endsWith('/config')) return Response.json({ ...config, handle: 'shirt' });
+      if (path.endsWith('/config')) return Response.json({ ...source, handle: 'shirt' });
       if (path === '/products/shirt.js')
         return Response.json({ variants: source.variants.map(({ id }) => ({ id: Number(id), price: 900 })) });
       if (path.endsWith('/cart-state')) return Response.json({ groups: cartGroups, repairRequired: false });
@@ -130,54 +127,16 @@ const request = (variants: { variantId: string; quantity: number }[]): CartReque
   },
 });
 
-for (const [name, cart, variants] of [
-  [
-    'one design with two sizes of 6,000 garments',
-    [],
-    [
-      { variantId: '101', quantity: 6000 },
-      { variantId: '102', quantity: 6000 },
-    ],
-  ],
-  [
-    '31 retained variant entries plus two new sizes',
-    [retained(31)],
-    [
-      { variantId: '101', quantity: 1 },
-      { variantId: '102', quantity: 1 },
-    ],
-  ],
-  ['9,999 retained garments plus two more', [retained(1, 9999)], [{ variantId: '101', quantity: 2 }]],
-] as const) {
-  test(`the Designer reports the cart limit instead of proposing: ${name} (#335)`, async () => {
-    const app = fixture([...cart]);
-    await assert.rejects(app.live.ports.review!.prepare(request([...variants])), { code: 'CAPACITY_EXCEEDED' });
-    assert.equal(app.routes.includes('quote-proposals'), false, 'an over-capacity cart is never sent');
-  });
-}
-
-test('a cart at exactly 32 variant entries and 10,000 garments is still proposed (#335)', async () => {
-  const app = fixture([retained(30, 333)]);
-  await app.live.ports.review!.prepare(
-    request([
-      { variantId: '101', quantity: 5 },
-      { variantId: '102', quantity: 5 },
-    ]),
-  );
-  assert.equal(app.routes.includes('quote-proposals'), true);
-});
-
-test('the limits that the configuration names decide', async () => {
-  const cartCapacity = BUYER_CART_CAPACITY;
+test('a cart over 64 lines or 500,000 pieces of one is never sent, and the largest is (#335)', async () => {
   const chosen = (variantId: string, quantity: number) => ({ variantId, quantity });
-  const full = fixture([retained(62, 500_000)], { cartCapacity });
+  const full = fixture([retained(62, 500_000)]);
   await full.live.ports.review!.prepare(request([chosen('101', 500_000), chosen('102', 500_000)]));
   assert.equal(full.routes.includes('quote-proposals'), true);
   for (const [cart, variants] of [
     [[retained(63)], [chosen('101', 1), chosen('102', 1)]],
     [[], [chosen('101', 500_001)]],
   ] as const) {
-    const over = fixture([...cart], { cartCapacity });
+    const over = fixture([...cart]);
     await assert.rejects(over.live.ports.review!.prepare(request([...variants])), { code: 'CAPACITY_EXCEEDED' });
     assert.equal(over.routes.includes('quote-proposals'), false);
   }
@@ -188,7 +147,7 @@ test('more than 64 customized lines in the cart, such as an old and a new set, g
     [64, true],
     [65, false],
   ] as const) {
-    const app = fixture([retained(63)], { customized, cartCapacity: BUYER_CART_CAPACITY });
+    const app = fixture([retained(63)], { customized });
     const prepared = app.live.ports.review!.prepare(request([{ variantId: '101', quantity: 1 }]));
     await (asked ? prepared : assert.rejects(prepared, { code: 'CAPACITY_EXCEEDED' }));
     assert.equal(app.routes.includes('quote-proposals'), asked);

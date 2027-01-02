@@ -4,16 +4,10 @@ import {
   assertSelectedRuntimeAppIdentity,
   RUNTIME_RELEASE_PROFILES,
   SHOPIFY_APPS,
-  type ShopifyAppIdentity,
 } from '../../src/runtime-release-profile.js';
 
-const running = (app: ShopifyAppIdentity) => {
-  const profile = RUNTIME_RELEASE_PROFILES.find((entry) => entry.app === app);
-  if (!profile) throw new Error('No release profile for this app');
-  return profile;
-};
-const profile = running(SHOPIFY_APPS.production);
-const staging = running(SHOPIFY_APPS.staging);
+const profile = RUNTIME_RELEASE_PROFILES.find(({ app }) => app === SHOPIFY_APPS.production);
+if (!profile) throw new Error('No release profile for production');
 describe('release profile app identity', () => {
   it('refuses a deployment whose Shopify app is not the profile app', () => {
     assertRuntimeAppIdentity(profile, {
@@ -42,12 +36,11 @@ describe('release profile app identity', () => {
       INSIGNIA_SHOPIFY_APP_ID: '454004244481',
     };
     assertSelectedRuntimeAppIdentity({ ...production, INSIGNIA_RELEASE_PROFILE: profile.name });
-    assertSelectedRuntimeAppIdentity({ ...stagingEnv, INSIGNIA_RELEASE_PROFILE: staging.name });
+    assertRuntimeAppIdentity({ app: SHOPIFY_APPS.staging }, stagingEnv);
     assertSelectedRuntimeAppIdentity({ SHOPIFY_CLIENT_ID: 'synthetic-client' });
     for (const env of [
       { ...stagingEnv, INSIGNIA_RELEASE_PROFILE: profile.name },
-      { ...production, INSIGNIA_RELEASE_PROFILE: staging.name },
-      { ...stagingEnv, INSIGNIA_SHOPIFY_APP_ID: undefined, INSIGNIA_RELEASE_PROFILE: staging.name },
+      { ...production, INSIGNIA_SHOPIFY_APP_ID: undefined, INSIGNIA_RELEASE_PROFILE: profile.name },
     ])
       expect(() => assertSelectedRuntimeAppIdentity(env)).toThrow('Release profile belongs to a different Shopify app');
     expect(() => assertSelectedRuntimeAppIdentity({ ...production, INSIGNIA_RELEASE_PROFILE: '' })).toThrow(

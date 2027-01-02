@@ -5,13 +5,14 @@
     {
       "planHandle": "insignia-free",
       "policyId": "monthly-free",
-      "features": ["m5.configure", "m5.required", "m5.production-options", "m5.pricing", "m5.one-product"],
+      "features": ["m5.configure", "m5.required", "m5.production-options", "m5.pricing"],
+      "includedProducts": 1,
       "billing": "recurring-only"
     },
     {
       "planHandle": "insignia-standard",
       "policyId": "monthly-standard",
-      "features": ["m5.configure", "m5.required", "m5.production-options", "m5.pricing"],
+      "features": ["m5.configure", "m5.required", "m5.production-options", "m5.pricing", "m5.unlimited-products"],
       "billing": "recurring-only"
     },
     {
@@ -23,7 +24,8 @@
         "m5.logo-later",
         "m5.production-options",
         "m5.pricing",
-        "m5.production-tools"
+        "m5.production-tools",
+        "m5.unlimited-products"
       ],
       "billing": "recurring-only"
     }

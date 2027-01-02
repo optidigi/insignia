@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { TestContext } from 'node:test';
-import { EARLIER_CART_CAPACITY } from '@insignia/contracts';
 import { build } from 'esbuild';
 import type { Browser, BrowserType } from 'playwright';
 import { required, serverPort } from './support.mts';
@@ -31,7 +30,6 @@ export const designerProduct = {
       },
     },
   ],
-  cartCapacity: EARLIER_CART_CAPACITY,
   variantMatrix: [{ rowId: 'white', columnId: 'small', variantId: '101', available: true }],
   views: [{ id: 'front', label: 'Front', illustration: 'front' }],
   positions: [

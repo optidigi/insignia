@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   type AdminAuthenticationOptions,
   createAdminGrantAuthenticator,
@@ -6,6 +7,13 @@ import {
 } from '../../../src/server/admin/auth.ts';
 import type { AdminServices } from '../../../src/server/admin/contracts.js';
 import { createMerchantConfigService } from '../../../src/server/merchant-config.ts';
+/** Web with the three plans: without a policy it has no billing. */
+export const PLANS = {
+  INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: readFileSync(
+    new URL('../../../../../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json', import.meta.url),
+    'utf8',
+  ),
+};
 export function required<T>(value: T | null | undefined): T {
   assert.ok(value !== null && value !== undefined, 'Required fixture value missing');
   return value;

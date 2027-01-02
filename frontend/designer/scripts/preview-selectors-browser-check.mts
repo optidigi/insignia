@@ -301,7 +301,7 @@ for (const grouped of [false, true])
     const page = await browser.newPage({ viewport: { width: 320, height: 844 } });
     try {
       await page.goto(
-        `${origin}/scripts/fixtures/preview-selectors.html?sizeOnly&${grouped ? 'groupPhotos&cartLines=1' : 'otherLines=31'}`,
+        `${origin}/scripts/fixtures/preview-selectors.html?sizeOnly&otherLines=63${grouped ? '&groupPhotos' : ''}`,
       );
       await page.locator('.steps button').nth(1).click();
       const entry = page.locator('.quantity-entry');
@@ -314,8 +314,7 @@ for (const grouped of [false, true])
       await small.fill('1');
       const limit = page.locator('.quantity-cart-limit');
       await limit.waitFor();
-      const cause = grouped ? "You've chosen too many different sizes." : 'Your cart is full.';
-      assert.equal(await limit.innerText(), `${cause} Clear 1 field and order that separately.`);
+      assert.equal(await limit.innerText(), `Your cart is full. Clear 1 field and order that separately.`);
       await small.fill('0');
       await limit.waitFor({ state: 'hidden' });
       await page.locator('.panel-footer .primary-button').click();

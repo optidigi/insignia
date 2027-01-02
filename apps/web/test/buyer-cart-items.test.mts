@@ -274,7 +274,6 @@ test('a line that is not exactly as it was signed stays named after a take-off (
 
 test('a cart still holding the old lines beside 64 new ones keeps only the new ones', { skip }, async (t) => {
   const f = await fixture(t);
-  f.release(64);
   const groups = Array.from({ length: 64 }, (_, index) => ({
     ...f.group,
     design: {

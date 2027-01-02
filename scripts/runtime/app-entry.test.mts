@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { PRODUCTION, STAGING } from '../release/profile-fixture.mts';
+import { SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
+import { PRODUCTION } from '../release/profile-fixture.mts';
 
 const entry = new URL('../../apps/web/dist/server/entry.mjs', import.meta.url);
 async function app(t: TestContext, apiKey = 'synthetic_entry_key') {
@@ -90,23 +92,39 @@ test('missing merchant configuration retains 503 with actual Polaris recovery an
   assert.doesNotMatch(body, /shopify-api-key|shopifycloud\/app-bridge|<s-app-nav/);
 });
 
-test('built entry refuses to start when the Shopify app is not the release profile app', async () => {
-  const child = spawn(process.execPath, [entry.pathname], {
-    env: {
-      ...process.env,
-      NODE_ENV: 'production',
-      HOST: '127.0.0.1',
-      PORT: '0',
+const policy = JSON.parse(
+  readFileSync(
+    new URL('../../deployment/m8-journey/monthly-plan-entitlement-policy-candidate.json', import.meta.url),
+    'utf8',
+  ),
+);
+delete policy.plans[0].includedProducts;
+for (const [reason, env, message] of [
+  [
+    'the Shopify app is not the release profile app',
+    {
       INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
-      SHOPIFY_CLIENT_ID: STAGING.app.appClientId,
-      INSIGNIA_SHOPIFY_APP_ID: STAGING.app.appId,
+      SHOPIFY_CLIENT_ID: SHOPIFY_APPS.staging.appClientId,
+      INSIGNIA_SHOPIFY_APP_ID: SHOPIFY_APPS.staging.appId,
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    /Release profile belongs to a different Shopify app/,
+  ],
+  [
+    'the Free plan has no number of products',
+    { INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify(policy) },
+    /Invalid entitlement policy configuration/,
+  ],
+] as const)
+  test(`built entry refuses to start when ${reason}`, async () => {
+    const child = spawn(process.execPath, [entry.pathname], {
+      env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (bytes: Buffer) => (output += bytes.toString()));
+    const code = await new Promise<number | null>((resolve) => child.once('close', resolve));
+    assert.notEqual(code, 0);
+    assert.match(output, message);
+    assert.doesNotMatch(output, /http:\/\/127\.0\.0\.1:\d+/);
   });
-  let output = '';
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (bytes: Buffer) => (output += bytes.toString()));
-  const code = await new Promise<number | null>((resolve) => child.once('close', resolve));
-  assert.notEqual(code, 0);
-  assert.match(output, /Release profile belongs to a different Shopify app/);
-  assert.doesNotMatch(output, /http:\/\/127\.0\.0\.1:\d+/);
-});

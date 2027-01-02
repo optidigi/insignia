@@ -29,7 +29,6 @@ export async function requestBuyerConfig(
     throw new Error('Buyer configuration unavailable');
   const params = new URLSearchParams({
     productId,
-    limits: '1',
     ...(country && /^[A-Z]{2}$/.test(country) && { country }),
     ...(marketId !== undefined && { marketId }),
     ...(companyLocationId && { company: '1' }),

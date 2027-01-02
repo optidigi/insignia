@@ -418,7 +418,7 @@ test('what leaves is what the cart says at the press, not at the review', async 
 });
 
 test('more customized cart lines than one signed set holds say so, and none is removed', async () => {
-  const app = shop(Array.from({ length: 33 }, (): InCart => ({ product: '222', quantity: 1 })));
+  const app = shop(Array.from({ length: 65 }, (): InCart => ({ product: '222', quantity: 1 })));
   await assert.rejects(app.review(), { code: 'CAPACITY_EXCEEDED' });
-  assert.equal(app.customized().length, 33);
+  assert.equal(app.customized().length, 65);
 });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { parseEntitlementPolicy } from '@insignia/application';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { createDurableCore, reportPoolClientErrors, sha256CanonicalJson } from '@insignia/database';
 import { createObservability, databasePoolErrorReporter, type UsageTracking } from '@insignia/observability';
@@ -23,7 +24,7 @@ import { webUsage } from '../usage.ts';
 import type { AdminActor, AdminServices } from './contracts.js';
 import { createInspectionGate } from './inspection-gate.js';
 import { createMerchantCatalog } from './merchant-catalog.ts';
-import { createMerchantEntitlement, featurePolicy } from './merchant-entitlement.ts';
+import { createMerchantEntitlement } from './merchant-entitlement.ts';
 import { createMerchantMediaService, MerchantMediaError } from './merchant-media.js';
 import { createMerchantPublicationPreviews } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
@@ -88,7 +89,8 @@ export function createProductionAdminServices(
       logger.warn('publication_preparation_stopped', { preparationStage });
     } catch {}
   };
-  const policy = featurePolicy(env);
+  const policyText = env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON;
+  const policy = policyText ? parseEntitlementPolicy(policyText) : null;
   const partner =
     policy && appGid && env.INSIGNIA_PARTNER_ORGANIZATION_ID && env.INSIGNIA_PARTNER_ACCESS_TOKEN
       ? createActiveSubscriptionClient({
