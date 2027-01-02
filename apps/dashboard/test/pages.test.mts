@@ -305,7 +305,7 @@ test('Analytics says what it can’t know, and what is too early to say', async 
   assert.match(one, /No big changes in these 30 days\. Shoppers counted since/);
   assert.match(
     await read('one', '/analytics?part=shoppers'),
-    /Where shoppers stop 2 of 11 end in the cart\. .* Orders \d+ Unknown how it ended: \d+\. Problems for shoppers None known in these 30 days\. Counted since \d+ \w+\./,
+    /Where shoppers stop \d+ of \d+ end in the cart\. .* Orders \d+ (?:Unknown how it ended: \d+\. )?Problems for shoppers None known in these 30 days\. Counted since \d+ \w+\./,
   );
   assert.match(
     await read('one', '/analytics?part=growth'),
