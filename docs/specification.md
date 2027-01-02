@@ -656,7 +656,6 @@ The server keeps an unfinished design, so a reload, another page or another tab 
 
 **Continue your customization?** A new design asks this when the session's latest draft for the product has artwork or a quantity. Continue restores it; Start a new customization discards it. Drafts store IDs only, so outside the tab that knows the file name a restored artwork is called "Artwork", in the buyer's language. A draft whose choices are no longer offered is discarded, and the Designer says so. Opening again on the same page keeps the open design without asking.
 
-<a id="product-changed"></a>
 #### The product changes while customizing
 
 Preparing a price and Add to cart read the product as it is now. When it was published again, or its price or stock changed, the open Designer follows it.
@@ -740,7 +739,7 @@ Only Retry repeats a request: after a failed review a new quote, after a failed 
 | `RATE_LIMITED` | Too many requests, with the wait when known | Retry, after the wait. At upload: the upload limit and its wait, or from an hour on the 24 hours that an upload counts, with Close |
 | `SESSION_QUOTA` | The limit of this session is reached | Close |
 | `SESSION_RATE_LIMITED` | The session limit and the wait | Close |
-| `REVIEW_REQUIRED` | The product changed, check your choices | Retry prepares the quote again. At Add to cart nothing was stored, and the new terms are shown at once. With a sold-out variant: Edit quantities. A new publication is followed in place ([above](#product-changed)) |
+| `REVIEW_REQUIRED` | The product changed, check your choices | Retry prepares the quote again. At Add to cart nothing was stored, and the new terms are shown at once. With a sold-out variant: Edit quantities. A new publication is followed in place ([above](#the-product-changes-while-customizing)) |
 | Another tab is changing the cart | The cart is being updated elsewhere | Retry, without signing again unless the cart changed |
 | Shopify refused the cart change | Shopify's explanation, or that this quantity isn't available, or a neutral text | Retry, with a new quote |
 | Shopify refused and Insignia undid a part of the change, or couldn't confirm the change and undid it | Our own text: this quantity isn't available and nothing was added, or we couldn't confirm the update and undid it | Retry, with a new quote |
@@ -763,7 +762,6 @@ When the signed country of the cart differs from the storefront's, the cart noti
 
 The configuration's prices and texts are reused for 30 seconds per product, country and Market, so shown prices can be that old; quote and acceptance read them again. Reads that aren't reused are limited per shop (60 at once, then 2 per second; more gives 429).
 
-<a id="cart-items-that-cant-stay"></a>
 #### Cart items that can't stay
 
 Every Add signs all customized items of the cart as one set, so an item that can't be signed again leaves the cart. The server answers per customized line:

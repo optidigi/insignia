@@ -1,6 +1,6 @@
 # Usage statistics
 
-How Insignia counts what stores and shoppers do in the app, and what visitors do on insigniacustomizer.com. The [specification](../specification.md#133-usage-events) owns what may be sent and that a store can turn it off. Switching it on, its settings and its log lines are in the [runtime README](../../deployment/m5-runtime/README.md#worker-switches-and-triage).
+How Insignia counts what stores and shoppers do in the app, and what visitors do on insigniacustomizer.com. The [specification](../specification.md#133-usage-events) owns what may be sent and that a store can turn it off. Its settings and log lines are in the [runtime README](../../deployment/m5-runtime/README.md#worker-switches-and-triage).
 
 ## Events of stores
 

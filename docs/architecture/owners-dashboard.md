@@ -1,6 +1,6 @@
 # The owners' dashboard
 
-Where Insignia's owners see how stores are doing, give or take features, and handle problems and data requests. Merchants and shoppers never see it. Turning it on and its settings are in the [runtime README](../../deployment/m5-runtime/README.md#owners-dashboard).
+Where Insignia's owners see how stores are doing, give or take features, and handle problems and data requests. Merchants and shoppers never see it. Its database role, login and settings are in the [runtime README](../../deployment/m5-runtime/README.md#owners-dashboard).
 
 ## Access
 
