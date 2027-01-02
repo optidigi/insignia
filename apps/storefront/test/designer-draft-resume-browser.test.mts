@@ -14,7 +14,7 @@ import {
   serverPort,
 } from './support.mts';
 
-type CartGroup = { variants: { variantId: string; quantity: number }[] };
+type CartGroup = { variants: { variantId: string; quantity: number }[]; [field: string]: unknown };
 const SESSION_KEY = 'insignia-buyer-session:/apps/insignia';
 const LATEST_KEY = 'insignia:selected-design-latest:v1:/apps/insignia:111';
 

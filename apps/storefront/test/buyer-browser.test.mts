@@ -1636,7 +1636,10 @@ test('an incompatible republish shows the empty place and says so, and never pri
 async function reachRepair({ page, host }: RetainedScenario) {
   await reviewRetained(host);
   await applyButton(host).and(host.locator(':enabled')).waitFor();
-  await page.evaluate(() => sessionStorage.setItem('insignia-cart-unresolved-v2', '1'));
+  // What an Add without an answer leaves behind.
+  const [before, goal, quote] = ['a', 'b', 'c'].map((digit) => digit.repeat(64));
+  const unanswered = JSON.stringify({ version: 2, phase: 'pending', before, goal, quote, abandoned: [] });
+  await page.evaluate((intent) => sessionStorage.setItem('insignia-cart-intent-v1', intent), unanswered);
   await applyButton(host).click();
   await host.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
 }
