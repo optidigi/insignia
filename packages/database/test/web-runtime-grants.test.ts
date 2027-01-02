@@ -2,7 +2,6 @@ import { createHmac, randomBytes, randomUUID, sign } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { ArtworkError, createArtworkUsabilityPort, createMerchantPreviewCapture } from '@insignia/application';
 import type { BuyerDesired } from '@insignia/contracts';
-import { releaseCartCapacity } from '@insignia/contracts';
 import { verifyShopifyWebhook } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { expect, it } from 'vitest';
@@ -114,7 +113,6 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
   const services = (pool: Pool) => {
     const core = createWebDurableCore(pool);
     return createBuyerServices({
-      cartCapacity: releaseCartCapacity(32),
       core,
       clock,
       guest: createArtworkGuestAuthority({ core, verifyProxy: unusedProvider, secret: 'synthetic' }),
@@ -122,8 +120,6 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
       catalog: async () => ({ variants: [{ id: '1', label: 'Fixture garment', available: true }], imageUrls: {} }),
       ports(authority) {
         const ports = createQuoteAuthorityPorts({
-          maxLineFlags: 1,
-          cartCapacity: releaseCartCapacity(32),
           core,
           clock,
           appId: 'gid://shopify/App/7',

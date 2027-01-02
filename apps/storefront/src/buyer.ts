@@ -1,5 +1,4 @@
 import {
-  type BuyerCartCapacity,
   currencyExponent,
   type MerchantCustomerWordingView,
   parseBuyerResponse,
@@ -68,7 +67,6 @@ export type BuyerConfig = {
   shopCurrency?: string;
   title?: string;
   decorationPrices?: { placementId: string; methodId: string; stepId: string; minor: string }[];
-  cartCapacity?: BuyerCartCapacity;
   geometry: GeometryV1;
   imageUrls: Record<string, string>;
   ready: boolean;

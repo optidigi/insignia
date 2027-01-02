@@ -82,8 +82,8 @@ All other deferred work is in the [backlog](../backlog/README.md).
 
 | Component | Identity | Source |
 | --- | --- | --- |
-| Shopify Active version | `1320695103489`, profile `prod-release55-f5de6c5c-20270101`, source `f5de6c5c`, `maxLineFlags` 3, `maxLines` 64. Sole Active since 17:30 UTC on 1 January; web and worker have run its profile since 17:31 UTC. `moduleHash` `48e981d626df2851637008ad1960c940ade448aebed260b9150985300e51430d`. | [Binding](../../deployment/m5-runtime/prod-release55-f5de6c5c-20270101-release-binding.json), [infra #167](https://github.com/optidigi/infra/pull/167) |
-| Shopify rollback | Production release 47 `1320150761473`, profile `prod-release47-15a81e94-20270101`, with the same Functions and limits. Further back: release 37 `1318411436033`, whose Functions read 32 lines and 10,000 customized items. Older versions are historical. Versions `1248762724353` and `1308184510465` must never be released. | [Production rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
+| Shopify Active version | `1320695103489`, profile `prod-release55-f5de6c5c-20270101`, source `f5de6c5c`. Sole Active since 17:30 UTC on 1 January; web and worker have run its profile since 17:31 UTC. `moduleHash` `48e981d626df2851637008ad1960c940ade448aebed260b9150985300e51430d`. | [Binding](../../deployment/m5-runtime/prod-release55-f5de6c5c-20270101-release-binding.json), [infra #167](https://github.com/optidigi/infra/pull/167) |
+| Shopify rollback | Production release 47 `1320150761473`, profile `prod-release47-15a81e94-20270101`, with the same Functions and limits. Older versions are historical: no server can sign for them. Versions `1248762724353` and `1308184510465` must never be released. | [Production rollback procedure](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version) |
 | Functions | Cart transform module `78ad9095…`, cart validation module `88b8a9ea…`. Both keep their registrations. | `4cfe9c8d46dba107539ed5ab331c8d707e0bf06d` |
 | Web | `ghcr.io/optidigi/insignia-web@sha256:cad66b693adac9e57b39b39b948f5578bc46de1e47fa905a4a7aeebbc772d107` | `cddf4ee6` |
 | Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:cfb6dbaafa8677b606760ce0246ba5ff734052ec05457ebb665584005921a74d` for both. Automatic shop erasure is enabled. See [production custody](#production-custody) for configuration ownership. | `cddf4ee6` |
@@ -100,7 +100,7 @@ One infra tracker commit moves the app and site pins together. The infra deploy 
 
 **The Shopify test app**, Insignia Staging (client `10e4569ab23b399437095bed15d68842`), stays with its test stores and orders until after the resubmission. There is no staging environment any more, so no server is behind it:
 
-- **Active version:** Staging 30 `1313831059457`, profile `staging-insignia-staging-30-ad59f28f`, Functions source `f1e6813c`, `maxLineFlags` 3. [Binding](../../deployment/m5-runtime/insignia-staging-30-ad59f28f-release-binding.json).
+- **Active version:** Staging 30 `1313831059457`. No server can sign for it; a new version gets [its own profile](../../deployment/m5-runtime/README.md#adding-a-release-profile).
 - **In its stores** the Insignia pages and the **Customize** buttons don't work. The test orders stay in Shopify, but their designs and print files are gone.
 
 ### Production custody

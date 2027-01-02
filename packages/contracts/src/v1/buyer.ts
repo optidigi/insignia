@@ -2,7 +2,6 @@ import { z } from 'zod';
 import {
   BUYER_CART_CAPACITY,
   type BuyerCartCapacityExceeded,
-  BuyerCartCapacitySchema,
   buyerCartCapacityExceeded,
   OBSERVED_CART_LINES,
 } from './buyer-cart-capacity.js';
@@ -68,7 +67,7 @@ export const BuyerDesiredSchema = z
     }),
   })
   .superRefine((value, context) => {
-    const kind = buyerCartCapacityExceeded(BUYER_CART_CAPACITY, value.groups, value.capacity.ordinaryLineCount);
+    const kind = buyerCartCapacityExceeded(value.groups, value.capacity.ordinaryLineCount);
     if (kind)
       context.addIssue({
         code: 'custom',
@@ -206,8 +205,6 @@ export const BuyerConfigSchema = z.strictObject({
     .optional(),
   geometry: z.unknown(),
   imageUrls: z.record(z.string().max(128), z.url().max(4096)),
-  /** Only with `limits=1`: what this store's checkout takes now. */
-  cartCapacity: BuyerCartCapacitySchema.optional(),
   ready: z.boolean(),
 });
 export const BuyerSessionSchema = z.strictObject({

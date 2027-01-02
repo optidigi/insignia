@@ -9,7 +9,7 @@ import {
   buyerCartCapacityViolation,
   isBuyerCartCapacityIssue,
 } from './buyer.js';
-import { type BuyerCartCapacity, buyerCartCapacityExceeded, releaseCartCapacity } from './buyer-cart-capacity.js';
+import { BUYER_CART_CAPACITY, buyerCartCapacityExceeded } from './buyer-cart-capacity.js';
 
 const group = (variants: { variantId: string; quantity: number }[]) => ({
   productId: '111',
@@ -67,31 +67,18 @@ describe('cart capacity of one signed set (#335)', () => {
     expect(parsed.error?.issues.some(isBuyerCartCapacityIssue)).toBe(false);
   });
 
-  it('follows what the release takes', () => {
-    const [earlier, now] = [releaseCartCapacity(32), releaseCartCapacity(64)];
-    const check = (capacity: BuyerCartCapacity, counts: [number, number?][], ordinary?: number) =>
+  it('counts lines over every design, and the pieces of one line', () => {
+    const { variants: max, quantity } = BUYER_CART_CAPACITY;
+    const check = (counts: [number, number?][], ordinary?: number) =>
       buyerCartCapacityExceeded(
-        capacity,
-        counts.map(([count, quantity]) => ({ variants: variants(count, quantity) })),
+        counts.map(([count, pieces]) => ({ variants: variants(count, pieces) })),
         ordinary,
       );
-    for (const capacity of [earlier, now]) {
-      const max = capacity.variants;
-      expect(check(capacity, [[max]])).toBeUndefined();
-      expect(check(capacity, [[max - 1], [2]])).toBe('SIGNED_SET');
-      expect(check(capacity, [[1, capacity.quantity]])).toBeUndefined();
-      expect(check(capacity, [[1, capacity.quantity + 1]])).toBe('SIGNED_SET');
-      expect(check(capacity, [[10]], 190)).toBeUndefined();
-      expect(check(capacity, [[11]], 190)).toBe('CART_LINES');
-    }
-    expect(check(earlier, [[2, 5000]])).toBeUndefined();
-    expect(
-      check(earlier, [
-        [1, 5000],
-        [1, 5001],
-      ]),
-    ).toBe('SIGNED_SET');
-    expect(check(now, [[2, 500_000]])).toBeUndefined();
+    expect(check([[max, quantity]])).toBeUndefined();
+    expect(check([[max - 1], [2]])).toBe('SIGNED_SET');
+    expect(check([[1, quantity + 1]])).toBe('SIGNED_SET');
+    expect(check([[10]], 190)).toBeUndefined();
+    expect(check([[11]], 190)).toBe('CART_LINES');
   });
 
   it('answers capacity only when every issue is the capacity or a bound it implies', () => {

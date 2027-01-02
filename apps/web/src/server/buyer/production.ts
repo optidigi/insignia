@@ -11,7 +11,7 @@ import {
   type QuoteRenewalStore,
 } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
-import { BUYER_CART_CAPACITY, releaseCartCapacity } from '@insignia/contracts';
+import { BUYER_CART_CAPACITY, PLAN_RULES } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import { parseShopifyMinor } from '@insignia/domain';
 import {
@@ -76,7 +76,7 @@ export type ProductionBuyerInputs = {
   credentials: AdminCredentialSource;
   readSubscription(target: SubscriptionTarget): Promise<ActiveSubscriptionSnapshot>;
   maxObservationAgeMs: number;
-  releaseProfile: Pick<RuntimeReleaseProfile, 'functions' | 'maxLineFlags' | 'maxLines'>;
+  releaseProfile: Pick<RuntimeReleaseProfile, 'functions'>;
   readVariantAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[] },
   ): Promise<BuyerVariantAvailability>;
@@ -121,7 +121,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     input.maxObservationAgeMs > 300000
   )
     throw new Error('Buyer production configuration incomplete');
-  const cartCapacity = releaseCartCapacity(input.releaseProfile.maxLines);
   const clock = input.clock ?? (() => new Date());
   // No Shopify request may leave while a signing fence holds the shop lock.
   const fetchImpl = fenceGuardedFetch((target, options) =>
@@ -304,8 +303,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           storeConversions,
           artwork,
           signing: { keyId: selected.id, signer },
-          maxLineFlags: input.releaseProfile.maxLineFlags,
-          cartCapacity,
           readiness,
           clock,
           fetchImpl,
@@ -314,7 +311,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       }));
     return {
       clock,
-      cartCapacity,
       ids: {
         quoteId: () => {
           if (!composed) throw new Error('Buyer quote preparation incomplete');
@@ -467,7 +463,6 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   }, 60_000);
   purgeVisitors.unref();
   return createBuyerServices({
-    cartCapacity,
     core: input.core,
     guest,
     ports,
@@ -494,7 +489,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           access.freshness === 'fresh' &&
           (planned || !access.active) &&
           +clock() - Date.parse(access.observedAt ?? '') <= input.entitlementPolicy.maxAgeMs,
-        allowsDeferredArtwork: access.features.includes('m5.logo-later'),
+        allowsDeferredArtwork: access.features.includes(PLAN_RULES.logoLater),
       };
     },
     visitorKey: createVisitorKey(secret),
@@ -629,7 +624,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       }
       return {
         title: product.title,
-        ...(input.releaseProfile.maxLineFlags === 3 && { handle: product.handle }),
+        handle: product.handle,
         ...(context && {
           currency: [...prices.values()][0]?.currency,
           conversions: pricesResult.value.map((snapshot) => snapshot.conversion),

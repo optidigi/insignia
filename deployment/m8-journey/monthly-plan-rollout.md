@@ -2,14 +2,15 @@
 
 The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps the Shopify App Pricing handles of the [three plans](../../docs/specification.md#66-recurring-only-commercial-contract) to features. The deployed policy is `INSIGNIA_M5_ENTITLEMENT_POLICY_JSON` in infra's [Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml). Change the mapping in this repository and `PLAN_FEATURES` in [`provider-policy.ts`](../../packages/application/src/entitlement/provider-policy.ts), which usage events use, before infra's copy.
 
-A plan in the policy can also have:
+Each plan names its number of products or says that it has no limit. Web doesn't start with a policy that leaves it open.
 
 | Field | Meaning |
 | --- | --- |
-| `includedProducts` | How many customizable products it includes, 1 to 1000. Left out: no limit |
-| `name`, `monthlyAmount` | What Billing calls it and its price in USD, such as `"49.99"`. The three plans have these in the application |
+| `includedProducts` | How many customizable products the plan includes, 1 to 1000 |
+| The feature `m5.unlimited-products` | No limit, instead of the number |
+| `name`, `monthlyAmount` | Optional: what Billing calls it and its price in USD, such as `"49.99"`. The three plans have these in the application |
 
-**Don't add these fields to the deployed policy while a server from before [#1332](https://github.com/Optidigi/insignia/issues/1332) runs or may be put back.** That server refuses a policy with a field it doesn't know, and then no shopper can open the Designer. Until then nothing has to change: `m5.one-product` on Free means one product to every server. Keep that feature on Free after that too, as long as such a server may be put back, because it reads its absence as no limit. An older server can't limit any other plan, so add one with a number only after that.
+Infra's `INSIGNIA_M5_FEATURES_JSON` is read only by the rollback servers up to `cddf4ee6`. Keep it until none of them is a rollback target.
 
 In Shopify Partner Dashboard, open **Distribution → Manage listing → Published languages → Pricing content**. Configure Free as free and the paid prices as monthly. Verify the exact handles against the Partner observation and each listing locale's descriptions. Keep any subscribed legacy annual contract readable through its actual effective period. Removing the annual option from Shopify's current selector is a provider plan change.
 

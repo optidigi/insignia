@@ -2315,7 +2315,7 @@ test('a product Shopify reports sold out keeps Customise visible but disabled wi
     // Only the context check, which this storefront does not refuse; activation prepares nothing.
     assert.deepEqual(
       configReads.map((url) => new URL(url).search),
-      ['?productId=111&limits=1&country=US&marketId=42'],
+      ['?productId=111&country=US&marketId=42'],
     );
     // The purchase controls stay replaced: the native button would only offer the same sold-out state.
     assert.equal(await page.locator('button[name=add]').isVisible(), false);

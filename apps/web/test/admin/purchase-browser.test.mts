@@ -1,5 +1,5 @@
 import type { PurchaseView } from '@insignia/contracts';
-import { required } from './support/fixtures.mts';
+import { PLANS, required } from './support/fixtures.mts';
 import { readGeometry } from './support/merchant-draft.mts';
 import './support/browser-state.mts';
 import assert from 'node:assert/strict';
@@ -3186,9 +3186,7 @@ test('Orders and Home say that recent orders are still looked for after an insta
 test('the orders list names Insignia Pro for disabled exports only when the known plan lacks them', {
   timeout: 30000,
 }, async (t) => {
-  const { page, base } = await fixture(t, {
-    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
-  });
+  const { page, base } = await fixture(t, PLANS);
   let billing: { productionTools: boolean; logoLater?: boolean; code?: string } = {
     productionTools: false,
     logoLater: false,
@@ -3273,9 +3271,7 @@ test('the orders list names Insignia Pro for disabled exports only when the know
 test('the products list disables Copy setup with an Insignia Pro hint only when the known plan lacks it', {
   timeout: 30000,
 }, async (t) => {
-  const { page, base } = await fixture(t, {
-    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
-  });
+  const { page, base } = await fixture(t, PLANS);
   // The setup-copy actions are installed by the embedded host; the preview flag stands in for them.
   await page.addInitScript(() => {
     new MutationObserver((_records, observer) => {

@@ -3,4 +3,3 @@ import { RUNTIME_RELEASE_PROFILES, SHOPIFY_APPS } from '../../packages/shopify/s
 import { required } from './validation.mts';
 
 export const PRODUCTION = required(RUNTIME_RELEASE_PROFILES.find(({ app }) => app === SHOPIFY_APPS.production));
-export const STAGING = required(RUNTIME_RELEASE_PROFILES.find(({ app }) => app === SHOPIFY_APPS.staging));

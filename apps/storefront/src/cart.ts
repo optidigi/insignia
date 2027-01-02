@@ -1,4 +1,4 @@
-import { BUYER_CART_CAPACITY, buyerCartCapacityExceeded } from '@insignia/contracts';
+import { buyerCartCapacityExceeded } from '@insignia/contracts';
 import { keptLabel, withLabel } from './cart-label.ts';
 import { isCustomized, LABEL, LINE, PREFIX_CHARS } from './cart-line.ts';
 
@@ -417,7 +417,7 @@ export function createAjaxCartAdapter({
     });
     const written = <T extends CartProperty>(signed: Record<string, T>) => withLabel(signed, labels.get(signed[LINE]));
     if (
-      buyerCartCapacityExceeded(BUYER_CART_CAPACITY, [{ variants: desired }]) ||
+      buyerCartCapacityExceeded([{ variants: desired }]) ||
       desired.some(
         (bucket) =>
           !Number.isSafeInteger(bucket.quantity) ||

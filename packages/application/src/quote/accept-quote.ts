@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type BuyerCartCapacity, type BuyerCartCapacityExceeded, buyerCartCapacityExceeded } from '@insignia/contracts';
+import { BUYER_CART_CAPACITY, type BuyerCartCapacityExceeded, buyerCartCapacityExceeded } from '@insignia/contracts';
 import {
   CURRENCY_RESOLUTION_VERSION,
   type CustomizationGroup,
@@ -240,7 +240,6 @@ export interface QuoteAuthorityPorts {
   authorization: CartAuthorizationPort;
   store: QuoteAcceptanceStore;
   /** What the active release's Functions accept. */
-  cartCapacity: BuyerCartCapacity;
 }
 
 function requireTenant(value: ActiveQuoteTenant | null, request: QuoteRequest): ActiveQuoteTenant {
@@ -512,13 +511,12 @@ function validatedRequest(
       throw new Error('invalid quote group');
     // Before reading the entries of a hostile request.
     requestedVariants += entry.group.variants.length;
-    if (requestedVariants > ports.cartCapacity.variants) throw capacityExceeded('before provider reads', 'SIGNED_SET');
+    if (requestedVariants > BUYER_CART_CAPACITY.variants) throw capacityExceeded('before provider reads', 'SIGNED_SET');
     for (const variant of entry.group.variants)
       if (!variant || !Number.isSafeInteger(variant.quantity) || variant.quantity < 1)
         throw new Error('invalid quote physical quantity');
   }
   const exceeded = buyerCartCapacityExceeded(
-    ports.cartCapacity,
     request.groups.map((entry) => entry.group),
     request.capacity.ordinaryLineCount,
   );
@@ -767,11 +765,7 @@ async function prepareValidatedQuote(
     roundingPolicy: ROUNDING_POLICY_VERSION as typeof ROUNDING_POLICY_VERSION,
   };
   const economics = priceLeanProposal(pricing);
-  const exceeded = buyerCartCapacityExceeded(
-    ports.cartCapacity,
-    [{ variants: economics.lines }],
-    request.capacity.ordinaryLineCount,
-  );
+  const exceeded = buyerCartCapacityExceeded([{ variants: economics.lines }], request.capacity.ordinaryLineCount);
   if (exceeded) throw capacityExceeded('after pricing', exceeded);
   ports.authorization.admit({ economics, capacity: request.capacity });
   const acceptedInstant = ports.clock();

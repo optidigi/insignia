@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { PRODUCTION, STAGING } from './profile-fixture.mts';
+import { PRODUCTION } from './profile-fixture.mts';
 import { checkPromotion, IMAGES, parseLedger, parseQueueVersion, readRegistry } from './promote-check.mts';
 
 const commit = 'a'.repeat(40);
@@ -57,7 +57,7 @@ test('every mismatch is listed and no pins are printed', () => {
     ...input(),
     ledger: ['20261208000100', '20990101000000'],
     queueVersion: 48,
-    releaseProfile: STAGING.name,
+    releaseProfile: 'no-such-profile',
     images,
   });
   assert.equal(result.pins, undefined);
@@ -70,16 +70,8 @@ test('every mismatch is listed and no pins are printed', () => {
         ['not applied (apply in this order): 20261208000200_b.sql', 'applied but not in this commit: 20990101000000'],
       ],
       ['production queue schema', ['production has 48, this commit requires 49']],
-      ['release profile', [`${STAGING.name} belongs to the staging app, not production`]],
+      ['release profile', ['no-such-profile is not a reviewed release profile in this commit']],
     ],
-  );
-});
-
-test('an unknown profile fails', () => {
-  const unknown = checkPromotion({ ...input(), releaseProfile: 'no-such-profile' });
-  assert.deepEqual(
-    unknown.checks.filter((check) => !check.ok).map((check) => check.label),
-    ['release profile'],
   );
 });
 
