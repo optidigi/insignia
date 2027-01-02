@@ -935,7 +935,7 @@ The database itself enforces what must be unique: a product's configuration, a r
 
 Four things do the background work:
 
-- **Two queues,** for Shopify webhooks and offline-token refreshes; [`queue-contract.ts`](../apps/worker/src/queue-contract.ts) holds their policy.
+- **One queue,** for Shopify webhooks; [`queue-contract.ts`](../apps/worker/src/queue-contract.ts) holds its policy.
 - **The reconciliation loop** ([`reconciliation.ts`](../apps/worker/src/reconciliation.ts)), every 30 seconds, in four separate passes: maintenance; order recovery and discovery; deleted products and leftover product fields; and statistics at PostHog.
 - **The artwork inspector** on the host ([`artwork-main.ts`](../apps/worker/src/artwork-main.ts)), apart from the rest so that uploads never delay orders.
 - **Timers in web:** the [email about missing artwork](../deployment/customer-artwork-email/README.md), at most one a minute; the [last known plans and the reasons for leaving](architecture/owners-dashboard.md#plans-and-why-stores-leave); and the cleanup of the visitor limit.
