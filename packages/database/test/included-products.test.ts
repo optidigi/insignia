@@ -93,18 +93,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
   const seen = async (scope: Scope, places: number) => (await core.includedProducts.upcoming(scope, places)).version;
   const choose = async (scope: Scope, places: number, products: string[]) =>
     expect(await chooseOver(scope, places, products, await seen(scope, places))).toBe('chosen');
-  const freeProduct = async (scope: Scope) =>
-    (
-      await sql<{ free_product_id: string | null }>`SELECT free_product_id FROM merchant_preferences
-        WHERE shop_id=${scope.shopId} AND free_product_generation=${scope.installationGeneration}::bigint`.execute(
-        database,
-      )
-    ).rows[0]?.free_product_id ?? null;
-  const olderImageChooses = (scope: Scope, product: string) =>
-    sql`INSERT INTO merchant_preferences (shop_id, free_product_id, free_product_generation)
-      VALUES (${scope.shopId}, ${product}, ${scope.installationGeneration}::bigint) ON CONFLICT(shop_id) DO UPDATE
-      SET free_product_id=excluded.free_product_id, free_product_generation=excluded.free_product_generation,
-        updated_at=clock_timestamp()`.execute(database);
   const numbers = (count: number) => Array.from({ length: count }, (_, index) => String(1001 + index));
 
   test.each([4, 60, 800])('plans of 1, 3 and 25 keep the best sellers of %i products', async (count) => {
@@ -229,19 +217,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     expect(await chosen(1)).toEqual([['42'], false]);
     expect(await chosen(2)).toEqual([['41', '42'], false]);
     expect(await seen(scope, 1)).toBe(version);
-    expect(await freeProduct(scope)).toBe('42');
     expect(await chosen(1, other)).toEqual([['41'], true]);
     await choose(scope, 1, ['43']);
     expect(await chosen(1)).toEqual([['43'], true]);
-  });
-
-  test('a choice of an older image ends in the same way', async () => {
-    const scope = await shop();
-    await publish(scope, ['91', '92'], "clock_timestamp()-interval '1 hour'");
-    await olderImageChooses(scope, '92');
-    await core.includedProducts.endChoices(scope, null, new Date(Date.now() + 1000).toISOString());
-    expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['92'], freedIds: [], chosen: false });
-    expect(await freeProduct(scope)).toBe('92');
   });
 
   test('a choice stays while a product outside it is being taken off, because that can be undone', async () => {
@@ -269,7 +247,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     expect(await chooseOver(scope, 2, ['152', '151'], opened)).toBe('chosen');
     expect(await included(scope, 2)).toEqual(['151', '152']);
     const one = await seen(scope, 1);
-    await olderImageChooses(scope, '154');
+    await choose(scope, 1, ['154']);
     expect(await chooseOver(scope, 1, ['153'], one)).toBe('changed');
     expect(await chooseOver(scope, 1, ['999'], await seen(scope, 1))).toBe('changed');
     await choose(scope, 1, ['153']);
@@ -428,17 +406,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     expect(await take(scope, 2, '89')).toBe('included');
   });
 
-  test('a choice of an older image follows the same rule', async () => {
-    const scope = await shop();
-    await publish(scope, ['91', '92']);
-    await olderImageChooses(scope, '91');
-    expect(await included(scope, 1)).toEqual(['91']);
-    await command(scope, '91', 'optional', 'done');
-    expect(await included(scope, 1)).toEqual([]);
-    expect(await take(scope, 1, '92')).toBe('included');
-    expect(await freeProduct(scope)).toBe('92');
-  });
-
   test('the same choice sent twice stays saved when it contains a product that is off', async () => {
     const scope = await shop();
     await publish(scope, ['93', '94', '95']);
@@ -566,10 +533,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
       return { ...scope, installationGeneration: '2' };
     };
     const nothing = { productIds: [], freedIds: [], chosen: false };
-    const older = await shop();
-    await olderImageChooses(older, '96');
-    expect(await included(older, 1)).toEqual(['96']);
-    expect(await core.includedProducts.read(await reinstalled(older), 1)).toEqual(nothing);
     const scope = await shop();
     for (const id of ['97', '98', '99']) await take(scope, 3, id);
     const next = await reinstalled(scope);
@@ -579,61 +542,67 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('#1332: the products a plan in
     expect(await included(next, 1)).toEqual(['98']);
   });
 
-  test('an older image beside this one, or after a rollback, sells the same one product', async () => {
-    const scope = await shop();
-    await publish(scope, ['81', '82', '83']);
-    expect(await included(scope, 1)).toEqual(['81']);
-    expect(await freeProduct(scope)).toBe('81');
-    await choose(scope, 1, ['82']);
-    expect(await freeProduct(scope)).toBe('82');
-    await choose(scope, 3, ['81', '82']);
-    await olderImageChooses(scope, '83');
-    expect(await core.includedProducts.read(scope, 1)).toEqual({ productIds: ['83'], freedIds: [], chosen: true });
-    expect(await included(scope, 3)).toEqual(['81', '82']);
-    expect(await freeProduct(scope)).toBe('83');
-    expect(await take(scope, 1, '81')).toBe('full');
-    const before = await shop();
-    await publish(before, ['91', '92']);
-    await olderImageChooses(before, '92');
-    expect(await included(before, 1)).toEqual(['92']);
-  });
-
-  test('the migration rolls back only without choices for other numbers, keeps the Free product, and applies again', async () => {
-    const scope = await shop();
-    await publish(scope, ['85', '86']);
-    await choose(scope, 1, ['85']);
-    await choose(scope, 3, ['85', '86']);
-    const [up, down] = (
-      await readFile(new URL('../migrations/20261224000100_included_products.sql', import.meta.url), 'utf8')
+  test('the product that an older image stored moves to the one column, as that image read it', async () => {
+    const [up = '', down = ''] = (
+      await readFile(new URL('../migrations/20270102000100_one_included_products_column.sql', import.meta.url), 'utf8')
     ).split('-- migrate:down');
-    const rollback = new Error('rollback');
-    await expect(
-      database.transaction().execute(async (tx) => {
-        await sql`SAVEPOINT refused`.execute(tx);
-        await expect(sql.raw(down ?? '').execute(tx)).rejects.toThrow(
-          'Retain included product selections during rollback',
-        );
-        await sql`ROLLBACK TO SAVEPOINT refused`.execute(tx);
-        await sql`UPDATE merchant_preferences SET included_products=CASE WHEN included_products ? '1'
-          THEN jsonb_build_object('1',included_products->'1') ELSE '{}'::jsonb END`.execute(tx);
-        await sql.raw(down ?? '').execute(tx);
-        const row = async () =>
-          (
-            await sql<
-              Record<string, unknown>
-            >`SELECT * FROM merchant_preferences WHERE shop_id=${scope.shopId}`.execute(tx)
-          ).rows[0];
-        expect(await row()).toMatchObject({ free_product_id: '85', free_product_generation: '1' });
-        expect(await row()).not.toHaveProperty('included_products');
-        await sql.raw(up ?? '').execute(tx);
-        expect(await row()).toMatchObject({
-          free_product_id: '85',
-          included_products: {},
-          included_products_generation: null,
-        });
-        throw rollback;
-      }),
-    ).rejects.toBe(rollback);
+    const stored = async (scope: Scope) =>
+      (
+        await sql<Record<string, unknown>>`SELECT free_product_id, free_product_generation, included_products,
+          included_products_generation, updated_at FROM merchant_preferences WHERE shop_id=${scope.shopId}`.execute(
+          database,
+        )
+      ).rows[0];
+    const older = (scope: Scope, product: string, generation = '1') =>
+      sql`INSERT INTO merchant_preferences (shop_id, free_product_id, free_product_generation)
+        VALUES (${scope.shopId}, ${product}, ${generation}::bigint) ON CONFLICT(shop_id) DO UPDATE
+        SET free_product_id=excluded.free_product_id, free_product_generation=excluded.free_product_generation`.execute(
+        database,
+      );
+    const [only, same, differs, reinstalled, returned, none] = [
+      await shop(),
+      await shop(),
+      await shop(),
+      await shop(),
+      await shop(),
+      await shop(),
+    ];
+    for (const scope of [only, same, differs, reinstalled, returned, none]) {
+      await publish(scope, ['81', '82', '83']);
+      if (scope === only) continue;
+      await included(scope, 1);
+      await choose(scope, 3, ['81', '82']);
+    }
+    await older(only, '83');
+    await older(same, '81');
+    await older(differs, '83');
+    await older(reinstalled, '83', '2');
+    await sql`UPDATE merchant_preferences SET included_products_generation=2 WHERE shop_id=${returned.shopId}`.execute(
+      database,
+    );
+    await older(returned, '83');
+    const before = { same: await stored(same), returned: await stored(returned), none: await stored(none) };
+
+    await sql.raw(up).execute(database);
+    const empty = { free_product_id: null, free_product_generation: null };
+    expect(await stored(same)).toEqual({ ...before.same, ...empty });
+    expect(await stored(returned)).toEqual({ ...before.returned, ...empty });
+    expect(await stored(none)).toEqual(before.none);
+    const choice = { productIds: ['83'], freedIds: [], chosen: true };
+    for (const scope of [only, differs]) {
+      expect(await stored(scope)).toMatchObject(empty);
+      expect(await core.includedProducts.read(scope, 1)).toEqual(choice);
+    }
+    expect(await included(differs, 3)).toEqual(['81', '82']);
+    const second = (await stored(reinstalled)) as { included_products: object };
+    expect(second).toMatchObject({ ...empty, included_products_generation: '2' });
+    expect(Object.keys(second.included_products)).toEqual(['1']);
+
+    const moved = await stored(differs);
+    await sql.raw(down).execute(database);
+    expect(await stored(differs)).toEqual({ ...moved, free_product_id: '83', free_product_generation: '1' });
+    await sql.raw(up).execute(database);
+    expect(await stored(differs)).toEqual(moved);
   });
 
   test('an ended installation includes nothing', async () => {
