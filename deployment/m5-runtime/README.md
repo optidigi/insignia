@@ -57,7 +57,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Queue schema.** Web and worker accept exactly one, now 49. Every rollback target runs it.
 - **Theme binding.** An image older than the binding of the running profile can't start with it: put the profile and then Shopify back first ([rollback](#activate-a-production-shopify-version)).
 
-**The server can go back** to the commit that added the running profile's binding, and to `5ab15465` once web runs `prod-release55-f5de6c5c-20270101`. No further. Put the right profile first, then [release](#release-channels) the older commit. The migrations stay.
+**The server can go back** to the commit that added the running profile's binding, and to `5ab15465` once web runs `prod-release55-f5de6c5c-20270101`. No further: older images know neither profile. Put the right profile first, then [release](#release-channels) the older commit. The migrations stay.
 
 If a merged infra change fails to deploy, the server is back on its old settings but infra's `main` still has the bad ones, and every deploy tries them again: revert that pull request first.
 
