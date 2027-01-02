@@ -2,7 +2,7 @@
 
 When an order is fully paid and artwork is still missing, Insignia plans one email with an [upload link](../../docs/architecture/customer-artwork-integration.md). It is sent from `noreply@insigniacustomizer.com` through Cloudflare. This is separate from the operator alerts.
 
-Production sends to the customers of every active installation. Who may change the sender or token is in the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope).
+Production sends to the customers of every active installation. Who may change the sender or token is in the [operating model](../../docs/delivery/operating-model.md#permissions).
 
 **Merchants can turn it off** in **Settings → Customer emails** (`merchant_preferences.customer_artwork_email`, on by default). Notices that are waiting are then settled `SUPPRESSED` and never sent, also not after turning it on again. A notice that was claimed just before the change still goes out.
 

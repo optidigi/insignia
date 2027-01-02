@@ -9,11 +9,7 @@ globalThis.fetch = async () => {
 };
 const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
 try {
-  const handlers = createDurableWorkerHandlers(core, {
-    async refresh() {
-      throw new Error('provider_request_denied');
-    },
-  });
+  const handlers = createDurableWorkerHandlers(core);
   const outcome = await handlers.processInbox(process.env.SYNTHETIC_RECEIPT_ID, {
     jobId: 'expired-inbox-process',
     attempt: 0,

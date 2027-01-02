@@ -6,7 +6,7 @@ import { createTenantRepository } from './tenant.js';
 
 const WEBHOOK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]{0,61}\.myshopify\.com$/;
-const PRIVACY_TOPICS = ['customers/data_request', 'customers/redact', 'shop/redact'];
+export const PRIVACY_TOPICS = ['customers/data_request', 'customers/redact', 'shop/redact'];
 
 export type WebhookQueueHandoffState = 'unknown' | 'unconfirmed' | 'confirmed' | 'exhausted';
 export type WebhookQueueHandoffOutcome = 'enqueued' | 'already_enqueued' | 'exhausted' | 'missing';
@@ -491,25 +491,6 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
       const count = Number(result.count);
       if (!Number.isSafeInteger(count) || count < 0) throw new Error('Unresolved inbox count is invalid');
       return count;
-    },
-    async pendingUninstallIds(limit: number): Promise<string[]> {
-      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid uninstall recovery limit');
-      const rows = await database
-        .selectFrom('shopify_webhook_deliveries as delivery')
-        .innerJoin('inbox_messages as inbox', 'inbox.id', 'delivery.inbox_id')
-        .innerJoin('shops as shop', 'shop.shop_domain', 'delivery.shop_domain')
-        .select('delivery.inbox_id')
-        .where('delivery.topic', '=', 'app/uninstalled')
-        .where('inbox.state', '=', 'pending')
-        .where('inbox.source', '=', 'shopify')
-        .where('inbox.retention_class', '=', 'shopify-webhook')
-        .where('inbox.erasure_state', '=', 'retained')
-        .where('delivery.queue_handoff_state', '!=', 'exhausted')
-        .where(sql<boolean>`isfinite(inbox.purge_after) AND inbox.purge_after > clock_timestamp()`)
-        .orderBy('inbox.received_at', 'asc')
-        .limit(limit)
-        .execute();
-      return rows.map((row) => row.inbox_id);
     },
     /** Commits only the selection, so rows rotate even if the caller crashes before auditing their queue. */
     async selectUninstallRecoveryIds(limit: number): Promise<string[]> {

@@ -218,7 +218,7 @@ const probes: [string, string, string, number?][] = [
   ],
   [
     'apps/storefront/src/__boundary_probe.ts',
-    "import {syntheticDerivative} from '../../worker/src/diagnostic.js'; export {syntheticDerivative};",
+    "import {createWorkerDatabase} from '../../worker/src/database.js'; export {createWorkerDatabase};",
     'browser-does-not-import-server',
   ],
   [

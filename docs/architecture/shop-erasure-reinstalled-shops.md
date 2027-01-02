@@ -29,7 +29,7 @@ The worker runs `recover_pending_uninstall_privacy` in every pass (30 seconds).
 
 1. It has its private proof, for the same Shopify installation ID.
 2. It has been inactive for at least 48 hours. A merchant who reinstalls sooner keeps the shop-wide data.
-3. A private callback of *N* was collected at or before the request, or within the [uninstall window](#uninstall-window-migration-88) after it. Shopify sometimes sends the request within a second of the uninstall.
+3. A private callback of *N* was collected at or before the request, or within the [uninstall window](#uninstall-window) after it. Shopify sometimes sends the request within a second of the uninstall.
 4. *N* is not above the generation that was current when the request was first processed (`uninstall_privacy_scopes`).
 5. No [customer data request](../delivery/shopify-erasure-retention.md#what-holds-an-erasure) holds the shop.
 6. An erasure fence that *N* already has names the same request.
@@ -46,7 +46,9 @@ Accepted consequences:
 - A request for *N−1* that qualifies while *N* is active erases the order history of *N−1* for a merchant who is installed again.
 - An ended installation of a reinstalled shop that never gets a request keeps its data, apart from the order data below. Erasing on the age of an uninstall alone would make orders disappear for merchants who come back.
 
-### Uninstall window (migration 88)
+<a id="uninstall-window-migration-88"></a>
+
+### Uninstall window
 
 Shopify sends one uninstall to two addresses, and `shop/redact` can arrive between them ([#1032](https://github.com/optidigi/insignia/issues/1032)). Condition 3 is therefore also met when both of these hold (`shop_redact_follows_uninstall`):
 
@@ -57,7 +59,9 @@ Shopify sends one uninstall to two addresses, and `shop/redact` can arrive betwe
 
 **What is not proven.** The database does not check the HMAC; only the webhook intake writes these rows, after its check. The web role could technically make one for an invented receipt, the worker cannot. The private proof stays mandatory.
 
-### Order data between uninstall and erasure (migration 96)
+<a id="order-data-between-uninstall-and-erasure-migration-96"></a>
+
+### Order data between uninstall and erasure
 
 The designs and artwork of orders outlive an uninstall, unreadable, so that a merchant who reinstalls in time has them back. Two views decide, and no other code may test an installation's end for order data:
 
@@ -86,7 +90,7 @@ Accepted consequences:
 - An accepted price and an order that is not recorded yet look the same, so designs of accepted prices stay too, until their own expiry or the limit.
 - An order of the earlier installation that is first read after the reinstall stays unbound, in "Needs review", without its design.
 
-#### Uploaded photos of a setup (migration 97)
+#### Uploaded photos of a setup
 
 A product's setup belongs to the shop, and the photos uploaded for it follow the setup, not the 72 hours: without them the kept setup is useless.
 

@@ -55,7 +55,7 @@ test('#945: a products/delete receipt is processed through its own handler, neve
         },
       },
     });
-    const handlers = createDurableWorkerHandlers(core, { refresh: async () => assert.fail('no refresh') } as never);
+    const handlers = createDurableWorkerHandlers(core);
     const id = randomUUID();
     assert.equal(
       await handlers.processInbox(id, { jobId: id, attempt: 0, signal: new AbortController().signal }),

@@ -17,7 +17,6 @@ export function queueFixture(overrides: Partial<PgBossRuntime>): PgBossRuntime {
     onFault: () => {},
     recoverFromFault: unexpected,
     ensureWebhookEnqueued: unexpected,
-    enqueueRefresh: unexpected,
     removeExpiredWebhookJob: unexpected,
     ...overrides,
   };

@@ -58,20 +58,12 @@ async function dispatch(topic: string) {
       },
     },
   });
-  const handlers = createDurableWorkerHandlers(
-    core,
-    {
-      async refresh() {
-        throw new Error('no provider IO');
-      },
+  const handlers = createDurableWorkerHandlers(core, {
+    async processInbox() {
+      calls.push('purchase');
+      return undefined;
     },
-    {
-      async processInbox() {
-        calls.push('purchase');
-        return undefined;
-      },
-    },
-  );
+  });
   return { result: await handlers.processInbox('durable-inbox', context), calls };
 }
 

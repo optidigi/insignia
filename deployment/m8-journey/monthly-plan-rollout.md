@@ -9,7 +9,7 @@ A plan in the policy can also have:
 | `includedProducts` | How many customizable products it includes, 1 to 1000. Left out: no limit |
 | `name`, `monthlyAmount` | What Billing calls it and its price in USD, such as `"49.99"`. The three plans have these in the application |
 
-**Don't add these fields to the deployed policy while a server from before [#1332](https://github.com/Optidigi/insignia/issues/1332) runs or may be put back.** That server refuses a policy with a field it doesn't know, and then no shopper can open the Designer. Until then nothing has to change: `m5.one-product` on Free means one product to every server. Keep that feature on Free after that too, as long as such a server may be put back, because it reads its absence as no limit. An older server can't limit any other plan, so add one with a number only after that.
+`m5.one-product` on Free means one product. Keep that feature on Free: a plan without it and without `includedProducts` has no limit.
 
 In Shopify Partner Dashboard, open **Distribution → Manage listing → Published languages → Pricing content**. Configure Free as free and the paid prices as monthly. Verify the exact handles against the Partner observation and each listing locale's descriptions. Keep any subscribed legacy annual contract readable through its actual effective period. Removing the annual option from Shopify's current selector is a provider plan change.
 

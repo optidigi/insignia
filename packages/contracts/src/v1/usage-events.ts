@@ -280,8 +280,8 @@ export const BrowserUsageEventSchema = z.discriminatedUnion('name', [
 export type BrowserUsageEvent = z.infer<typeof BrowserUsageEventSchema>;
 
 /**
- * Everything that may be sent to PostHog (specification §13.3). Properties are fixed codes, counts and yes/no: never
- * text a person typed, nor anything that identifies a store, a person, a product or an order.
+ * Everything that may be sent to PostHog (docs/architecture/usage-statistics.md). Properties are fixed codes, counts
+ * and yes/no: never text a person typed, nor anything that identifies a store, a person, a product or an order.
  */
 export const UsageEventSchema = z.discriminatedUnion('name', [
   ...browserEvents,

@@ -4,6 +4,7 @@ import {
   type ActivationResult,
   type ArtworkInspection,
   executeCommand,
+  MAX_DURABLE_PAYLOAD_RETENTION_MS,
   newOutboxEvent,
 } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
@@ -975,7 +976,7 @@ export function createMerchantConfigService(input: {
         occurredAt,
         availableAt: occurredAt,
         retentionClass: 'publication-intent',
-        purgeAfter: new Date(occurredAt.getTime() + 180 * 86400000),
+        purgeAfter: new Date(occurredAt.getTime() + MAX_DURABLE_PAYLOAD_RETENTION_MS),
       }),
     );
     return `${revisionId}:${mode}`;

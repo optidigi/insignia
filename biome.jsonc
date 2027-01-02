@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   // `check:style` is `biome check .`, so this file alone decides what is style-checked.
   // Build output and other files git ignores are skipped.
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },

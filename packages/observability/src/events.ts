@@ -50,8 +50,6 @@ export const RUNTIME_EVENTS = [
   'webhook_process_deferred',
   /** Warn while queue retries remain, error on the last attempt. */
   'webhook_process_failed',
-  'refresh_process_ok',
-  'refresh_process_failed',
   'signing_key_destruction',
   'public_config_drift',
   'queue_job_rejected',
