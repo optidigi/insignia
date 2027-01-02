@@ -89,14 +89,14 @@ Outside this recorded work production is read-only.
 
 - **Activating a production Shopify version, production migrations and other database writes, and installs or reinstalls on production stores** need no separate go. Each needs its runbook, a rehearsal or dry run where one exists, an independent review and a dated record of the basis. Record the change in [deployed identities](state.md#deployed-identities).
 - **The Shopify test app** (Insignia Staging) and its development stores: release, install and reconfigure without asking, including Function or scope changes that a fix needs. Record each manual effect in [current state](state.md).
-- **Test orders** on the production development stores: as many as a check needs, without asking, only with the store's test payment method (Shopify's Bogus gateway or test mode) and without changing its payment settings. Record them in [current state](state.md#test-stores-and-test-orders).
+- **Test orders** on the production development stores: as many as a check needs, without asking, only with the store's test payment method (Shopify's Bogus gateway or test mode) and without changing its payment settings. Not on `insignia-rewrite-dev`. Record them in [current state](state.md#test-stores-and-test-orders).
 
 ### Never
 
 **Without the owner's yes:** the App Store resubmission, a visible change, or a manual test email (each one).
 
 **Without a permission for exactly that.** A deploy approval or an earlier successful test is none.
-- Resetting a database, deleting history, or moving production storage or credentials.
+- Resetting a production database, deleting history, or moving production storage or credentials.
 - Full recovery, monitoring, native privacy, and commercial or distribution qualification.
 - Merchant rollout, and new market, payment, provider or privacy effects.
 - New paid resources, real charges, stores other than development stores, and experiments with products, stock or publications.
@@ -107,9 +107,9 @@ Outside this recorded work production is read-only.
 - Make real payments or change a billing plan.
 - Release version `1158837927937`, `1198938357761`, `1199165767681`, `1248762724353` or `1308184510465`.
 - Touch the separate Stitchs, Superfunny and Custom Insignia stacks (`insignia-{stitchs,superfunny,custom}.optidigi.nl`), which must keep running, or other services with their Cloudflare configuration, or the global Traefik settings.
-- Retry or reinstall the protected VAT installation (`UNRESOLVED_NO_RETRY`), fabricate its callback or delete its unresolved authority.
+- Touch the protected VAT installation (`stitchs-vat-verification`, `UNRESOLVED_NO_RETRY`): no retry, reinstall, uninstall or reconfiguration, no fabricated callback, and no deletion of its unresolved authority. This goes before every permission above.
 
-Preserve the fixtures of `insignia-rewrite-dev`, actual purchase and financial records, the current configuration that we own, and immutable generation authority.
+Leave the fixtures of `insignia-rewrite-dev` untouched, and preserve actual purchase and financial records, the current configuration that we own, and immutable generation authority.
 
 ## Signing-key validity
 

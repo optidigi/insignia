@@ -9,7 +9,7 @@ This file owns what runs now, what is still unproven and what the owner or an op
 1. **Agent:** walk through the app once more as the reviewer would, on the live Shopify version ([checks](shopify-review-resubmission.md#what-the-last-reviewer-found)).
 2. **Owner:** then resubmit, before about 29 January 2027, when Shopify's automatic check expires ([checklist](shopify-review-resubmission.md)).
 
-No feature has gone to a share of stores yet. Statistics history starts on 1 January 2027; about ten website visits of that day are ours.
+No feature has gone to a share of stores yet.
 
 ### Unverified
 

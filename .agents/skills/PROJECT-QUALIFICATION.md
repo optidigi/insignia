@@ -17,7 +17,8 @@ One result is required: `ci` in `.github/workflows/ci.yml`. It waits for every j
 
 | Change | Runs |
 | --- | --- |
-| Only Markdown in the root, `docs/` or `.agents/`. Markdown in `deployment/` runs everything, packaging included | The docs route: credentials, links and commands. Run `corepack pnpm check:source` before pushing |
+| Only Markdown in the root, `docs/` or `.agents/` | The docs route: credentials, links and commands. Run `corepack pnpm check:source` before pushing |
+| Markdown anywhere else | The same as code in that folder. In `deployment/` that includes packaging |
 | Anything else, also only `frontend/` | Everything, except the app's release packages and images and the publication stress run |
 | A file in the release path (`scripts/ci/release-scope.mts`), or the merge queue | Those too |
 

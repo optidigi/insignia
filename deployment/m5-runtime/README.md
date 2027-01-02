@@ -57,7 +57,7 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Queue schema.** Web and worker accept exactly one, now 49. Every rollback target runs it.
 - **Theme binding.** An image older than the binding of the running profile can't start with it: put the profile and then Shopify back first ([rollback](#activate-a-production-shopify-version)).
 
-**The server can go back to `5ab15465`** under the running profile, and to `5a8326e2` (release 47) once web runs `prod-release47-15a81e94-20270101`. No further. Put the right profile first, then [release](#release-channels) the older commit. The migrations stay.
+**The server can go back to `5ab15465`** under the running profile, and to `5a8326e2` (release 47) once web runs `prod-release47-15a81e94-20270101`. No further: orders of more than 10,000 pieces are stored since 1 January 2027, and older images can't read them. Put the right profile first. Before `5a8326e2`, also [end the watch on the pulse](../alerts/README.md#a-pulse-through-posthog), because its worker sends none. Then [release](#release-channels) the older commit. The migrations stay.
 
 If a merged infra change fails to deploy, the server is back on its old settings but infra's `main` still has the bad ones, and every deploy tries them again: revert that pull request first.
 
@@ -288,7 +288,7 @@ Insignia's origin admits only traffic that came through Cloudflare. Infra enforc
 
 - The host publishes no web port. Cloudflare ends TLS at its edge (Full (strict)). Its tunnel is the only way in and hands requests to Traefik on the `edge` network as plain HTTP, so Traefik has no certificate resolver.
 - A Transform Rule on the zone supplies `X-Insignia-Client-Chain`, which the limit per visitor needs. Cloudflare also allows 30 cookie choices per 10 seconds from one address on the website.
-- All three Insignia routers (`insignia-web`, `insignia-uninstall-private` and `insignia-site-statistics`) carry the middleware `cloudflare-only@file`, which matches the TCP peer, so a client-supplied `X-Forwarded-For` can't satisfy it ([middlewares.yml](https://github.com/Optidigi/infra/blob/main/platform/traefik/dynamic/middlewares.yml)).
+- All four Insignia routers (`insignia-web`, `insignia-uninstall-private`, `insignia-site-statistics` and `insignia-dashboard`) carry the middleware `cloudflare-only@file`, which matches the TCP peer, so a client-supplied `X-Forwarded-For` can't satisfy it ([middlewares.yml](https://github.com/Optidigi/infra/blob/main/platform/traefik/dynamic/middlewares.yml)).
 - The uninstall router keeps access logs and tracing off.
 
 After a change in infra, check that a storefront app-proxy request succeeds and that the host answers no web request sent to its own address.
