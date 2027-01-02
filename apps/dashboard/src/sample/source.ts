@@ -705,7 +705,7 @@ const TEST_REPORTS: Report[] = [
     6 * HOUR,
   ],
 ];
-const read = (reports: readonly Report[], own: string, storeIds: 's' | 't'): FoundCrashes => ({
+const read = (reports: readonly Report[], own: string, storeIds: 's' | 't', now: number): FoundCrashes => ({
   state: 'read',
   groups: reports.map(([sent, latest, stores, age], at) => {
     const [first] = exceptionProperties(sent).$exception_list;
@@ -716,14 +716,13 @@ const read = (reports: readonly Report[], own: string, storeIds: 's' | 't'): Fou
       times: latest.reduce((sum, day) => sum + day, 0),
       stores,
       days: [...Array(30 - latest.length).fill(0), ...latest],
-      firstSeenAt: iso(Date.now() - latest.length * DAY + 2 * HOUR),
-      lastSeenAt: iso(Date.now() - age),
+      firstSeenAt: iso(now - latest.length * DAY + 2 * HOUR),
+      lastSeenAt: iso(now - age),
       url: 'https://eu.posthog.com/error-tracking',
       analyticsIds: Array.from({ length: stores }, (_, index) => `${storeIds}${index + 1}`),
     };
   }),
 });
-const FOUND: Record<View, FoundCrashes> = { live: read(REPORTS, 'e', 's'), test: read(TEST_REPORTS, 'x', 't') };
 
 export function createSampleSource(sample: SampleName, clock: () => Date = () => new Date()): Source {
   if (sample === 'offline')
@@ -738,7 +737,8 @@ export function createSampleSource(sample: SampleName, clock: () => Date = () =>
   const crashes = (view: View): FoundCrashes => {
     if (sample === 'stopped') return { state: 'failed' };
     const some = sample === 'busy' || sample === 'crashes' || (sample === 'launch' && view === 'test');
-    return some ? FOUND[view] : { state: 'read', groups: [] };
+    if (!some) return { state: 'read', groups: [] };
+    return view === 'live' ? read(REPORTS, 'e', 's', started) : read(TEST_REPORTS, 'x', 't', started);
   };
   const reference = (id: string | null): StoreRef | null => {
     const found = state.stores.find((store) => store.id === id);
