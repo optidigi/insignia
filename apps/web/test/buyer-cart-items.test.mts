@@ -35,7 +35,7 @@ async function added(f: Fixture, key: string, body: object = {}): Promise<Line[]
   }));
 }
 async function ask(f: Fixture, lines: Line[], capability = f.session.capability) {
-  const response = await f.http('cart-state', { capability, lines });
+  const response = await f.http('cart-state?items=1', { capability, lines });
   assert.equal(response.status, 200, await response.clone().text());
   return BuyerCartItemsSchema.parse(await response.json());
 }
