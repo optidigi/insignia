@@ -2,7 +2,7 @@
 
 The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps the Shopify App Pricing handles of the [three plans](../../docs/specification.md#66-recurring-only-commercial-contract) to features. The deployed policy is `INSIGNIA_M5_ENTITLEMENT_POLICY_JSON` in infra's [Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml). Change the mapping in this repository and `PLAN_FEATURES` in [`provider-policy.ts`](../../packages/application/src/entitlement/provider-policy.ts), which usage events use, before infra's copy.
 
-Each plan names its number of products or says that it has no limit. Web doesn't start with a policy that leaves it open.
+Each plan names its number of products or says that it has no limit. Web doesn't start with a policy that leaves it open. **So such a policy means about 5 minutes offline:** infra's deploy replaces the running web first, waits up to 300 seconds while the new one crashes, then goes back and marks the image as rejected. Put the complete policy in infra before the first image that checks it, and don't put an older policy back while such an image runs.
 
 | Field | Meaning |
 | --- | --- |
