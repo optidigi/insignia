@@ -1865,7 +1865,6 @@ async function expiredCart(t: TestContext, { split = false, session = true, acti
   });
   await context.route(/\/apps\/insignia\/v1\/cart-state(\?|$)/, (route) => {
     const expired = shop.items.some(({ properties }) => properties._insignia_line_v3 === old);
-
     return route.fulfill({
       json: cartAnswer(route.request().postDataJSON().lines, [group], { quoteId, renewable: expired }),
     });
