@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type EditorState, type GeometryCommand, projectScene } from './geometry.js';
+import { type EditorState, type GeometryCommand, projectScene, type RenderScene } from './geometry.js';
 import { createVisualizerWithKonva } from './renderer.js';
 
 class FakeNode {
@@ -505,7 +505,7 @@ describe('imperative renderer boundary', () => {
     expect(transformer.attrs.stopTransformCalls).toBe(2);
     renderer.destroy();
   });
-  it('renders two independently bounded LOGO placeholders and an empty array hides the legacy artwork', () => {
+  it('renders two independently bounded LOGO placeholders until the scene has none', () => {
     let stage: FakeNode | undefined;
     const renderer = createVisualizerWithKonva(
       {
@@ -530,7 +530,6 @@ describe('imperative renderer boundary', () => {
       version: 1,
       status: 'ready',
       placements: [],
-      artwork: { kind: 'logo-later', bounds: left },
       artworks: [
         { placementId: 'chest', kind: 'logo-later', bounds: left },
         { placementId: 'sleeve', kind: 'logo-later', bounds: right },
@@ -558,7 +557,6 @@ describe('imperative renderer boundary', () => {
       version: 2,
       status: 'ready',
       placements: [],
-      artwork: { kind: 'logo-later', bounds: left },
       artworks: [],
     });
     expect(logos.every((node) => node.attrs.destroyed)).toBe(true);
@@ -662,7 +660,7 @@ describe('imperative renderer boundary', () => {
     expect(rightNode.attrs.destroyed).toBe(true);
   });
 
-  it('shows the single-artwork placeholder only while raster artwork is unavailable', () => {
+  it('shows the placeholder only while raster artwork is unavailable', () => {
     let stage: FakeNode | undefined;
     const images: HTMLImageElement[] = [];
     const renderer = createVisualizerWithKonva(
@@ -688,40 +686,36 @@ describe('imperative renderer boundary', () => {
         },
       },
     );
-    const scene = {
-      version: 1,
-      status: 'ready' as const,
-      placements: [],
-      artwork: {
-        kind: 'raster' as const,
-        url: 'https://assets.test/logo.png',
-        bounds: { x: 40, y: 50, width: 120, height: 80 },
-      },
+    const logo = {
+      placementId: 'chest',
+      kind: 'raster' as const,
+      url: 'https://assets.test/logo.png',
+      bounds: { x: 40, y: 50, width: 120, height: 80 },
     };
-    renderer.update(scene);
-    const frame = required(required(required(stage).children[1]).children[0]);
+    const show = (artwork: NonNullable<RenderScene['artworks']>[number]) =>
+      renderer.update({ version: 1, status: 'ready', placements: [], artworks: [artwork] });
+    show(logo);
+    const frame = required(
+      required(required(stage).children[1]).children.find((node) => node.attrs.name === 'artwork-frame:chest'),
+    );
     expect(frame.attrs.visible).toBe(true);
     required(required(images[0]).onload).call(required(images[0]), new Event('load'));
     expect(frame.attrs.visible).toBe(false);
     renderer.resize({ width: 300, height: 200, pixelRatio: 1 });
     expect(frame.attrs.visible).toBe(false);
-    renderer.update({ ...scene, version: 2 });
+    show(logo);
     expect(frame.attrs.visible).toBe(false);
-    const replacement = {
-      ...scene,
-      version: 3,
-      artwork: { ...scene.artwork, url: 'https://assets.test/replacement.png' },
-    };
-    renderer.update(replacement);
+    const replacement = { ...logo, url: 'https://assets.test/replacement.png' };
+    show(replacement);
     expect(frame.attrs.visible).toBe(true);
     required(required(images[1]).onerror).call(required(images[1]), new Event('error'));
     expect(frame.attrs.visible).toBe(true);
-    renderer.update({ ...replacement, version: 4 });
+    show(replacement);
     expect(frame.attrs.visible).toBe(true);
-    renderer.update({ ...scene, version: 5, artwork: { ...scene.artwork, url: 'https://assets.test/final.png' } });
+    show({ ...logo, url: 'https://assets.test/final.png' });
     required(required(images[2]).onload).call(required(images[2]), new Event('load'));
     expect(frame.attrs.visible).toBe(false);
-    renderer.update({ ...scene, version: 6, artwork: { kind: 'logo-later', bounds: scene.artwork.bounds } });
+    show({ placementId: 'chest', kind: 'logo-later', bounds: logo.bounds });
     expect(frame.attrs.visible).toBe(true);
     renderer.destroy();
   });
@@ -765,40 +759,6 @@ describe('imperative renderer boundary', () => {
     expect(required(logos[0]).attrs).toMatchObject({ x: 20, y: 20, width: 40, height: 40 });
     expect(required(logos[1]).attrs).toMatchObject({ x: 120, y: 120, width: 60, height: 40 });
     expect(scene).toEqual(original);
-    renderer.destroy();
-  });
-
-  it('shows bounded LOGO text for logo-later and removes it when the artwork choice changes', () => {
-    let stage: FakeNode | undefined;
-    const renderer = createVisualizerWithKonva(
-      {
-        // @ts-expect-error Node-only fixture supplies the element dimensions consumed by the renderer.
-        element: { clientWidth: 500, clientHeight: 300 },
-        onCommand: () => {},
-        onStatus: () => {},
-      },
-      {
-        ...konva,
-        Stage: class extends FakeNode {
-          constructor(attrs: Record<string, unknown>) {
-            super(attrs);
-            stage = this;
-          }
-        },
-      },
-    );
-    const bounds = { x: 40, y: 50, width: 120, height: 80 };
-    renderer.update({ version: 1, status: 'ready', placements: [], artwork: { kind: 'logo-later', bounds } });
-    const logo = stage?.children[1]?.children.find((node) => node.attrs.text === 'LOGO');
-    expect(logo?.attrs).toMatchObject({
-      ...bounds,
-      visible: true,
-      align: 'center',
-      verticalAlign: 'middle',
-      fontStyle: 'bold',
-    });
-    renderer.update({ version: 2, status: 'ready', placements: [] });
-    expect(logo?.attrs.visible).toBe(false);
     renderer.destroy();
   });
   it('keeps the selected area and resize handles above overlapping areas without enabling preview interactions', () => {

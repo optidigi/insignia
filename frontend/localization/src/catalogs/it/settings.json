@@ -205,7 +205,6 @@
     "invalidRecordDescription": "Non è stato possibile leggere i testi salvati in sicurezza. Ripristinali solo se vuoi sostituirli con i testi predefiniti.",
     "saveFailed": "Impossibile salvare i testi",
     "saveFailedDescription": "Le modifiche sono ancora disponibili. Riprova a salvarle.",
-    "readOnly": "Hai accesso in sola lettura. Chiedi al proprietario del negozio di aggiornare le traduzioni.",
     "retry": "Riprova",
     "addDescription": "Scegli la lingua per cui vuoi scrivere i testi. Le lingue si pubblicano in Shopify.",
     "languageCode": "Codice della lingua",

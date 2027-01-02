@@ -31,7 +31,6 @@ export type PlacementNotice =
         | 'geometry-input-required'
         | 'invalid-setup'
         | 'draft-changed'
-        | 'storage-save-failed'
         | 'draft-saved'
         | 'publish-succeeded'
         | 'publish-succeeded-first'
@@ -194,12 +193,7 @@ export function customerPreviewProblem(reason: CustomerPreviewFailure, t: Transl
   }
 }
 
-export function placementNoticeText(
-  notice: PlacementNotice,
-  product: PlacementProduct,
-  t: Translate,
-  production = false,
-): string {
+export function placementNoticeText(notice: PlacementNotice, product: PlacementProduct, t: Translate): string {
   if (!notice) return '';
   if (notice.kind === 'publication-issue') return publicationIssueText(notice.issue, product, t);
   if (notice.kind === 'customer-preview-failed') return customerPreviewProblem(notice.reason, t);
@@ -255,26 +249,12 @@ export function placementNoticeText(
       return t('editor:placementWorkflowPreview.notices.invalidSetup');
     case 'draft-changed':
       return t('editor:placementWorkflowPreview.realDraftChanged');
-    case 'storage-save-failed':
-      return t('editor:placementWorkflowPreview.notices.storageSaveFailed');
     case 'draft-saved':
-      return t(
-        production
-          ? 'editor:placementWorkflowPreview.realDraftSaved'
-          : 'editor:placementWorkflowPreview.notices.draftSaved',
-      );
+      return t('editor:placementWorkflowPreview.realDraftSaved');
     case 'publish-succeeded':
-      return t(
-        production
-          ? 'editor:placementWorkflowPreview.publishedLive'
-          : 'editor:placementWorkflowPreview.notices.publishSucceeded',
-      );
+      return t('editor:placementWorkflowPreview.publishedLive');
     case 'publish-succeeded-first':
-      return t(
-        production
-          ? 'editor:placementWorkflowPreview.publishedFirst'
-          : 'editor:placementWorkflowPreview.notices.publishSucceeded',
-      );
+      return t('editor:placementWorkflowPreview.publishedFirst');
     case 'publish-succeeded-not-active':
       return t('editor:placementWorkflowPreview.publishedNotActive');
     case 'changes-discarded':

@@ -103,8 +103,6 @@
       "details": "Methodegegevens",
       "name": "Naam van methode",
       "nameHelp": "Deze naam zien klanten wanneer ze een decoratiemethode kiezen.",
-      "explanation": "Notitie in bibliotheek (optioneel)",
-      "explanationHelp": "Alleen zichtbaar in deze methodenbibliotheek.",
       "defaultPricing": "Standaardprijzen",
       "pricing": "Prijzen",
       "productAvailability": "Beschikbaarheid voor producten",
@@ -127,20 +125,16 @@
       "nameRequired": "Voer een methodenaam van maximaal 80 tekens in.",
       "duplicateWarning": "Er bestaat al een methode met deze naam. Kies een andere naam zodat klanten de methoden van elkaar kunnen onderscheiden.",
       "duplicateWarningShort": "Er bestaat al een methode met deze naam. Kies een andere naam als klanten de methoden van elkaar moeten kunnen onderscheiden.",
-      "defaultsDescription": "Standaardwaarden worden gekopieerd wanneer je een methode aan een product toevoegt. Bestaande productprijzen blijven ongewijzigd.",
       "productPricingDescription": "Stel voor elk product prijzen in per decoratieplek en decoratieformaat.",
-      "fixedPriceDescription": "Gebruik bij nieuwe productconfiguraties dezelfde prijs voor elke decoratieplek en elk decoratieformaat.",
       "productSpecificDescription": "Beheer de prijzen per product. Decoratieplekken zonder prijs kun je niet aan klanten aanbieden.",
       "duplicateDescription": "De beschrijving en prijsinstellingen worden gekopieerd. Decoratieplekken en productspecifieke prijzen moeten apart worden ingesteld.",
       "leaveHeading": "Niet-opgeslagen wijzigingen verwerpen?",
       "leaveDescription": "Je niet-opgeslagen methodewijzigingen gaan verloren.",
-      "leaveSavedData": "Bestaande productconfiguraties en bestellingen blijven ongewijzigd.",
       "leaveCurrentChanges": "Je niet-opgeslagen wijzigingen aan deze methode worden ook verworpen.",
       "setupLimitReached": "Limiet van {{formattedCount}} methoden bereikt. Verwijder een methode voordat je er nog een maakt.",
       "needsSetupCount_one": "{{formattedCount}} moet nog worden ingesteld",
       "needsSetupCount_other": "{{formattedCount}} moeten nog worden ingesteld",
       "productPageRange": "{{first}}–{{last}} van {{formattedCount}}",
-      "unsavedChanges": "Niet-opgeslagen methodewijzigingen",
       "removeOneHeading": "{{methodName}} verwijderen?",
       "removeManyHeading_one": "{{formattedCount}} geselecteerde methode verwijderen?",
       "removeManyHeading_other": "{{formattedCount}} geselecteerde methoden verwijderen?",
@@ -204,8 +198,5 @@
     "backToMethods": "Terug naar methoden",
     "previousProducts": "Vorige productresultaten",
     "nextProducts": "Volgende productresultaten"
-  },
-  "library": {
-    "loading": "Decoratiemethoden laden"
   }
 }

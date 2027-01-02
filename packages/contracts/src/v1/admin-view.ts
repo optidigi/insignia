@@ -1,17 +1,6 @@
 import { z } from 'zod';
+import { PUBLISH_ELIGIBILITY_CODES } from './config-rejection.js';
 import { MerchantDraftSchema, SelectedProductSetupSchema } from './merchant-draft.js';
-
-/** Mirrors apps/web `PUBLISH_ELIGIBILITY_CODES`; a test keeps them equal. */
-export const AdminPublishEligibilityCodeSchema = z.enum([
-  'PLAN_FEATURE_REQUIRED',
-  'LOGO_LATER_PLAN_REQUIRED',
-  'FREE_PRODUCT_TAKEN',
-  'PUBLICATION_UNAVAILABLE',
-  'REQUIRED_MODE_REQUIRED',
-  'SHOP_CURRENCY_CHANGED',
-  'LEAN_PRICING_INVALID',
-  'GIFT_CARD_UNSUPPORTED',
-]);
 
 const version = z.string().regex(/^(0|[1-9][0-9]{0,18})$/);
 const nullableText = z.string().max(4000).nullable();
@@ -114,7 +103,7 @@ export const AdminConfigViewSchema = z.object({
         /** Never widen it: pages open since before a release parse this strictly and would fail their whole view. */
         code: z.literal('FREE_PRODUCT_TAKEN').optional(),
         /** A code this page doesn't know reads as none instead of failing the view. */
-        refusalCode: AdminPublishEligibilityCodeSchema.optional().catch(undefined),
+        refusalCode: z.enum(PUBLISH_ELIGIBILITY_CODES).optional().catch(undefined),
       }),
     })
     .nullable(),

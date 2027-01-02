@@ -779,7 +779,6 @@ function SelectedProductContainer({
   const adapter: ProductEditorAdapter | null =
     initial && view && copyPorts
       ? {
-          kind: 'production',
           editor,
           currency: adopted ? currency.current! : storedCurrency!,
           selectionScope: selectionScope.current,

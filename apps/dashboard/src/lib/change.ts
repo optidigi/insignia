@@ -1,11 +1,10 @@
+import { MAX_INCLUDED_PRODUCTS } from '@insignia/contracts';
 import { type Audience, FEATURES, type OtherChange } from '../data/types.ts';
 import { storeHref } from './stores.ts';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 export const MAX_REASON = 200;
-/** The most products that a plan may be limited to (MAX_INCLUDED_PRODUCTS in @insignia/contracts). */
-export const MAX_PRODUCTS = 1000;
 
 /** What a form can't have twice stands there once, as it does in an address. */
 export async function readForm({ url, request }: { url: URL; request: Request }): Promise<URLSearchParams> {
@@ -47,7 +46,9 @@ export function readChange(input: URLSearchParams): OtherChange | null {
       const word = oneOf(to, ['unlimited', 'default']);
       if (word) return { action: 'products', storeId, to: word, until: null };
       const places = to && /^[1-9][0-9]{0,3}$/.test(to) ? Number(to) : 0;
-      return places >= 1 && places <= MAX_PRODUCTS ? { action: 'products', storeId, to: places, until: null } : null;
+      return places >= 1 && places <= MAX_INCLUDED_PRODUCTS
+        ? { action: 'products', storeId, to: places, until: null }
+        : null;
     }
     case 'test-store': {
       const value = oneOf(to, ['on', 'off']);

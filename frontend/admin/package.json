@@ -4,14 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "astro check && astro build",
-    "dev": "node examples/admin/preview.mts",
     "typecheck:examples": "tsc -p tsconfig.examples.json",
     "test": "node --test test/admin/*.test.mts"
   },
   "dependencies": {
-    "@astrojs/node": "11.2.3",
-    "@astrojs/preact": "6.1.7",
     "@insignia/contracts": "workspace:*",
     "@insignia/domain": "workspace:*",
     "@insignia/ui-localization": "workspace:*",
@@ -27,7 +23,6 @@
     "@astrojs/check": "0.9.12",
     "@shopify/polaris-types": "2.0.0",
     "@types/node": "26.6.12",
-    "esbuild": "0.28.2",
     "typescript": "6.0.3"
   }
 }

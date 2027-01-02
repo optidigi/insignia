@@ -6,7 +6,7 @@ interface HomeLink {
   href: string;
 }
 
-export interface HomeProduct {
+interface HomeProduct {
   id: string;
   title: string;
   href: string;
@@ -52,7 +52,7 @@ export interface HomeOrder {
 type HomeOrderTaskReason =
   'artwork-missing' | 'artwork-supplied' | 'replacement-artwork-review' | 'artwork-confirmation';
 type HomeOrderTaskAction = 'review-order';
-export interface HomeOrderTask {
+interface HomeOrderTask {
   id: string;
   orderName?: string;
   orderNumber: string;
@@ -117,7 +117,7 @@ export interface HomeGuidance {
 export const homeGuidanceStepIds = ['product', 'storefront', 'test', 'order-card'] as const;
 export type HomeGuidanceStepId = (typeof homeGuidanceStepIds)[number];
 
-export interface HomeSetupTask {
+interface HomeSetupTask {
   id: string;
   kind: 'storefront' | 'test';
   reason?: 'disabled' | 'check';

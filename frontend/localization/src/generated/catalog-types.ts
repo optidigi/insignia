@@ -16,7 +16,6 @@ export interface AdminMessageTable {
   'admin-shell:help.heading': object;
   'admin-shell:help.privacy': object;
   'admin-shell:help.terms': object;
-  'admin-shell:hostBack': { destination: string };
   'admin-shell:loading.billing': object;
   'admin-shell:loading.billingDetails': object;
   'admin-shell:loading.detail': object;
@@ -567,7 +566,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.leaveWithoutSaving': object;
   'editor:placementWorkflowPreview.legacyHeightScale': object;
   'editor:placementWorkflowPreview.legacyWidthScale': object;
-  'editor:placementWorkflowPreview.localPreviewOnlyShopifyIsnTUpdated': object;
   'editor:placementWorkflowPreview.manage': object;
   'editor:placementWorkflowPreview.manageMethods': object;
   'editor:placementWorkflowPreview.markAlignmentReviewed': object;
@@ -594,7 +592,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.notices.areasOutsideImage': object;
   'editor:placementWorkflowPreview.notices.changesDiscarded': object;
   'editor:placementWorkflowPreview.notices.copyValidationFailed': object;
-  'editor:placementWorkflowPreview.notices.draftSaved': object;
   'editor:placementWorkflowPreview.notices.geometryInputBeforeSelection': object;
   'editor:placementWorkflowPreview.notices.geometryInputRequired': object;
   'editor:placementWorkflowPreview.notices.imageAssigned': object;
@@ -613,9 +610,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.notices.placementMovedUp': object;
   'editor:placementWorkflowPreview.notices.placementRemoved': object;
   'editor:placementWorkflowPreview.notices.positionReverted': object;
-  'editor:placementWorkflowPreview.notices.publishSucceeded': object;
   'editor:placementWorkflowPreview.notices.sharedImageRequired': object;
-  'editor:placementWorkflowPreview.notices.storageSaveFailed': object;
   'editor:placementWorkflowPreview.notices.viewAlreadyFirst': object;
   'editor:placementWorkflowPreview.notices.viewAlreadyLast': object;
   'editor:placementWorkflowPreview.notices.viewDuplicated': object;
@@ -707,9 +702,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publishErrors.storageError': object;
   'editor:placementWorkflowPreview.publishHeadings.finishSetup': object;
   'editor:placementWorkflowPreview.publishHeadings.publishSetup': object;
-  'editor:placementWorkflowPreview.publishPreview': object;
-  'editor:placementWorkflowPreview.publishQuestions.publishPreview': object;
-  'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview': object;
   'editor:placementWorkflowPreview.realCapacityExceeded': object;
   'editor:placementWorkflowPreview.realCurrencyReview': { currency: string };
   'editor:placementWorkflowPreview.realDraftChanged': object;
@@ -754,7 +746,6 @@ export interface AdminMessageTable {
     groupNames: string;
   };
   'editor:placementWorkflowPreview.sampleArtwork': object;
-  'editor:placementWorkflowPreview.saveDraft': object;
   'editor:placementWorkflowPreview.scale': object;
   'editor:placementWorkflowPreview.searchViewsAndPlacements': object;
   'editor:placementWorkflowPreview.seePlansInBilling': object;
@@ -778,7 +769,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.sizePrices': object;
   'editor:placementWorkflowPreview.status.draft': object;
   'editor:placementWorkflowPreview.status.draftChanges': object;
-  'editor:placementWorkflowPreview.status.previewPublished': object;
   'editor:placementWorkflowPreview.storefrontSetup': object;
   'editor:placementWorkflowPreview.storePreparingNotice': { count: number; time: string };
   'editor:placementWorkflowPreview.takeOff.action': object;
@@ -1292,7 +1282,6 @@ export interface AdminMessageTable {
   'methods:index.sorting.nameAscending': object;
   'methods:index.sorting.nameDescending': object;
   'methods:index.sorting.productSpecificLast': object;
-  'methods:library.loading': object;
   'methods:picker.backToMethods': object;
   'methods:picker.nextProducts': object;
   'methods:picker.previousProducts': object;
@@ -1319,17 +1308,14 @@ export interface AdminMessageTable {
   'methods:workflow.actions.more': object;
   'methods:workflow.copy.availableOnAllProducts': object;
   'methods:workflow.copy.currencyReview': { amount: string; currency: string };
-  'methods:workflow.copy.defaultsDescription': object;
   'methods:workflow.copy.duplicateDescription': object;
   'methods:workflow.copy.duplicateNameError': object;
   'methods:workflow.copy.duplicateStorageError': object;
   'methods:workflow.copy.duplicateWarning': object;
   'methods:workflow.copy.duplicateWarningShort': object;
-  'methods:workflow.copy.fixedPriceDescription': object;
   'methods:workflow.copy.leaveCurrentChanges': object;
   'methods:workflow.copy.leaveDescription': object;
   'methods:workflow.copy.leaveHeading': object;
-  'methods:workflow.copy.leaveSavedData': object;
   'methods:workflow.copy.nameRequired': object;
   'methods:workflow.copy.needsSetupCount': { count: number; formattedCount: string };
   'methods:workflow.copy.productPageRange': { first: string; formattedCount: string; last: string };
@@ -1346,7 +1332,6 @@ export interface AdminMessageTable {
   'methods:workflow.copy.setupLimitReached': { formattedCount: string };
   'methods:workflow.copy.setupProductPrice': object;
   'methods:workflow.copy.translationFallback': object;
-  'methods:workflow.copy.unsavedChanges': object;
   'methods:workflow.createTitle': object;
   'methods:workflow.duplicate.name': object;
   'methods:workflow.duplicate.submit': object;
@@ -1356,8 +1341,6 @@ export interface AdminMessageTable {
   'methods:workflow.fields.defaultPricing': object;
   'methods:workflow.fields.defaultText': object;
   'methods:workflow.fields.details': object;
-  'methods:workflow.fields.explanation': object;
-  'methods:workflow.fields.explanationHelp': object;
   'methods:workflow.fields.livePrices': { count: number; formattedCount: string };
   'methods:workflow.fields.name': object;
   'methods:workflow.fields.nameHelp': object;
@@ -2290,7 +2273,6 @@ export interface AdminMessageTable {
   'settings:translations.otherText': object;
   'settings:translations.previous': object;
   'settings:translations.range': { end: string; start: string; total: string };
-  'settings:translations.readOnly': object;
   'settings:translations.referenceLanguage': object;
   'settings:translations.remove': object;
   'settings:translations.removeDescription': object;

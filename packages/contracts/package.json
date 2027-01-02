@@ -8,6 +8,14 @@
       "types": "./dist/v1/index.d.ts",
       "default": "./dist/v1/index.js"
     },
+    "./artwork-file": {
+      "types": "./dist/v1/artwork-file.d.ts",
+      "default": "./dist/v1/artwork-file.js"
+    },
+    "./list-prices": {
+      "types": "./dist/v1/list-prices.d.ts",
+      "default": "./dist/v1/list-prices.js"
+    },
     "./geometry-tolerance": {
       "types": "./dist/v1/geometry-tolerance.d.ts",
       "default": "./dist/v1/geometry-tolerance.js"

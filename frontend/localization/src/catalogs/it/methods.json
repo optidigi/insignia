@@ -109,8 +109,6 @@
       "details": "Dettagli della tecnica",
       "name": "Nome della tecnica",
       "nameHelp": "Visibile ai clienti quando scelgono una tecnica di decorazione.",
-      "explanation": "Nota nella raccolta (facoltativa)",
-      "explanationHelp": "Visibile solo in questa raccolta di tecniche.",
       "defaultPricing": "Prezzi predefiniti",
       "pricing": "Prezzi",
       "productAvailability": "Disponibilità per prodotto",
@@ -135,21 +133,17 @@
       "nameRequired": "Inserisci un nome per la tecnica di massimo 80 caratteri.",
       "duplicateWarning": "Esiste già una tecnica con questo nome. Scegli un nome diverso per aiutare i clienti a distinguerla.",
       "duplicateWarningShort": "Esiste già una tecnica con questo nome. Scegli un nome diverso se i clienti devono distinguerla.",
-      "defaultsDescription": "I valori predefiniti vengono copiati quando aggiungi una tecnica a un prodotto. I prezzi dei prodotti esistenti restano invariati.",
       "productPricingDescription": "Imposta i prezzi per le posizioni e le dimensioni di decorazione di ogni prodotto.",
-      "fixedPriceDescription": "Usa lo stesso prezzo per ogni posizione e dimensione nelle nuove configurazioni dei prodotti.",
       "productSpecificDescription": "Gestisci i prezzi per ogni prodotto. Le posizioni senza prezzo non possono essere proposte ai clienti.",
       "duplicateDescription": "Copia la descrizione e le impostazioni dei prezzi. Le posizioni e i prezzi specifici del prodotto vanno configurati separatamente.",
       "leaveHeading": "Annullare le modifiche non salvate?",
       "leaveDescription": "Le modifiche non salvate alla tecnica andranno perse.",
-      "leaveSavedData": "Le configurazioni esistenti dei prodotti e gli ordini resteranno invariati.",
       "leaveCurrentChanges": "Anche le modifiche non salvate a questa tecnica verranno annullate.",
       "setupLimitReached": "Limite di {{formattedCount}} tecniche raggiunto. Elimina una tecnica prima di crearne un'altra.",
       "needsSetupCount_one": "{{formattedCount}} da configurare",
       "needsSetupCount_many": "{{formattedCount}} da configurare",
       "needsSetupCount_other": "{{formattedCount}} da configurare",
       "productPageRange": "{{first}}–{{last}} di {{formattedCount}}",
-      "unsavedChanges": "Modifiche non salvate alla tecnica",
       "removeOneHeading": "Eliminare {{methodName}}?",
       "removeManyHeading_one": "Eliminare la tecnica selezionata ({{formattedCount}})?",
       "removeManyHeading_many": "Eliminare le {{formattedCount}} tecniche selezionate?",
@@ -217,8 +211,5 @@
     "backToMethods": "Torna alle tecniche",
     "previousProducts": "Risultati dei prodotti precedenti",
     "nextProducts": "Risultati dei prodotti successivi"
-  },
-  "library": {
-    "loading": "Caricamento delle tecniche di decorazione"
   }
 }

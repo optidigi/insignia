@@ -1,9 +1,0 @@
----
-import OrdersOverview from '../../../islands/OrdersOverview';
-import AdminLayout from '../../../layouts/AdminLayout.astro';
-
-const apiKey = process.env.SHOPIFY_CLIENT_ID;
----
-<AdminLayout titleKey="admin-shell:titles.orders" apiKey={apiKey}>
-<OrdersOverview locale={Astro.url.searchParams.get('locale')} client:polaris />
-</AdminLayout>

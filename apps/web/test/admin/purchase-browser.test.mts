@@ -3272,14 +3272,6 @@ test('the products list disables Copy setup with an Insignia Pro hint only when 
   timeout: 30000,
 }, async (t) => {
   const { page, base } = await fixture(t, PLANS);
-  // The setup-copy actions are installed by the embedded host; the preview flag stands in for them.
-  await page.addInitScript(() => {
-    new MutationObserver((_records, observer) => {
-      if (!document.documentElement) return;
-      document.documentElement.dataset.previewSetupCopy = 'true';
-      observer.disconnect();
-    }).observe(document, { childList: true });
-  });
   let billing: { setupCopy: boolean; logoLater?: boolean } = { setupCopy: false, logoLater: false };
   await page.route(`${base}/api/admin/billing`, (route) => route.fulfill({ json: billing }));
   await page.route(`${base}/api/admin/products?**`, (route) =>

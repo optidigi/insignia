@@ -22,13 +22,11 @@ interface OrdersDisplayOptionsProps {
   shownColumns: OrderColumn[];
   sort: OrderSort;
   busy: boolean;
-  canSort?: boolean;
   onToggle: (key: OrderColumn) => void;
   onSort: (value: OrderSort) => void;
 }
 
 export default function OrdersDisplayOptions({
-  canSort = true,
   columnOrder,
   shownColumns,
   sort,
@@ -50,32 +48,30 @@ export default function OrdersDisplayOptions({
         <div class="admin-index-overlay-scroll">
           <s-box padding="small-200">
             <s-stack gap="small-300">
-              {canSort && (
-                <s-stack gap="small-200">
-                  <s-stack direction="inline" alignItems="center" gap="small-200">
-                    <s-icon type="sort" />
-                    <s-text>{t('orders:display.sortBy')}</s-text>
-                    <s-text color="subdued">{t('orders:table.columns.date')}</s-text>
-                  </s-stack>
-                  <s-choice-list
-                    label={t('orders:display.dateOrder')}
-                    name="orders-date-sort"
-                    disabled={busy}
-                    onChange={(event) => {
-                      const value = event.currentTarget.values[0];
-                      if (!busy && (value === 'date-desc' || value === 'date-asc')) onSort(value);
-                    }}
-                  >
-                    <s-choice value="date-desc" selected={sort === 'date-desc'}>
-                      {t('orders:display.newestFirst')}
-                    </s-choice>
-                    <s-choice value="date-asc" selected={sort === 'date-asc'}>
-                      {t('orders:display.oldestFirst')}
-                    </s-choice>
-                  </s-choice-list>
+              <s-stack gap="small-200">
+                <s-stack direction="inline" alignItems="center" gap="small-200">
+                  <s-icon type="sort" />
+                  <s-text>{t('orders:display.sortBy')}</s-text>
+                  <s-text color="subdued">{t('orders:table.columns.date')}</s-text>
                 </s-stack>
-              )}
-              {canSort && <s-divider />}
+                <s-choice-list
+                  label={t('orders:display.dateOrder')}
+                  name="orders-date-sort"
+                  disabled={busy}
+                  onChange={(event) => {
+                    const value = event.currentTarget.values[0];
+                    if (!busy && (value === 'date-desc' || value === 'date-asc')) onSort(value);
+                  }}
+                >
+                  <s-choice value="date-desc" selected={sort === 'date-desc'}>
+                    {t('orders:display.newestFirst')}
+                  </s-choice>
+                  <s-choice value="date-asc" selected={sort === 'date-asc'}>
+                    {t('orders:display.oldestFirst')}
+                  </s-choice>
+                </s-choice-list>
+              </s-stack>
+              <s-divider />
               <s-text fontWeight="medium" color="subdued">
                 {t('orders:display.columns')}
               </s-text>

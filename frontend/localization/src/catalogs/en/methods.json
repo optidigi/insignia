@@ -103,8 +103,6 @@
       "details": "Method details",
       "name": "Method name",
       "nameHelp": "Shown to customers when choosing a decoration method.",
-      "explanation": "Library note (optional)",
-      "explanationHelp": "Only shown in this method library.",
       "defaultPricing": "Default pricing",
       "pricing": "Pricing",
       "productAvailability": "Product availability",
@@ -127,20 +125,16 @@
       "nameRequired": "Enter a method name of up to 80 characters.",
       "duplicateWarning": "A method with this name already exists. Use a distinct name so customers can tell them apart.",
       "duplicateWarningShort": "A method with this name already exists. Use a distinct name if customers need to tell them apart.",
-      "defaultsDescription": "Defaults are copied when a method is added to a product. Existing product prices stay unchanged.",
       "productPricingDescription": "Set prices for each product's placements and decoration sizes.",
-      "fixedPriceDescription": "Start new product setups with the same price for each placement and size.",
       "productSpecificDescription": "Manage prices on each product. Placements without a price cannot be offered to customers.",
       "duplicateDescription": "Copies the description and pricing settings. Placements and product-specific prices need separate setup.",
       "leaveHeading": "Discard unsaved changes?",
       "leaveDescription": "Your unsaved method changes will be lost.",
-      "leaveSavedData": "Existing product setups and orders will stay unchanged.",
       "leaveCurrentChanges": "Your unsaved changes to this method will also be discarded.",
       "setupLimitReached": "Limit of {{formattedCount}} methods reached. Delete a method before creating another.",
       "needsSetupCount_one": "{{formattedCount}} need setup",
       "needsSetupCount_other": "{{formattedCount}} need setup",
       "productPageRange": "{{first}}–{{last}} of {{formattedCount}}",
-      "unsavedChanges": "Unsaved method changes",
       "removeOneHeading": "Delete {{methodName}}?",
       "removeManyHeading_one": "Delete {{formattedCount}} selected method?",
       "removeManyHeading_other": "Delete {{formattedCount}} selected methods?",
@@ -204,8 +198,5 @@
     "backToMethods": "Back to methods",
     "previousProducts": "Previous product results",
     "nextProducts": "Next product results"
-  },
-  "library": {
-    "loading": "Loading decoration methods"
   }
 }

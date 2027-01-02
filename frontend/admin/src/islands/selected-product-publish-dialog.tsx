@@ -12,8 +12,6 @@ import type { PlacementPublicationIssue } from './selected-product-publication.t
 
 export default function ProductPublishDialog({
   review,
-  production,
-  published,
   hiddenInShopify,
   busy,
   pending,
@@ -26,9 +24,6 @@ export default function ProductPublishDialog({
   onReviewIssue,
 }: {
   review: Extract<PlacementDialogState, { kind: 'publish' }>;
-  production: boolean;
-  /** A version is already live, so publishing replaces it. */
-  published: boolean;
   /** The product is a draft or archived in Shopify, so publishing does not show it to shoppers yet. */
   hiddenInShopify: boolean;
   /** This editor's own save or publish request is running. */
@@ -92,11 +87,7 @@ export default function ProductPublishDialog({
             loading={busy || pending || checkingWait}
             onClick={onConfirm}
           >
-            {translateUi(
-              production
-                ? 'editor:placementWorkflowPreview.realPublish'
-                : 'editor:placementWorkflowPreview.publishPreview',
-            )}
+            {translateUi('editor:placementWorkflowPreview.realPublish')}
           </s-button>
         )
       }
@@ -133,7 +124,7 @@ export default function ProductPublishDialog({
                 })}
               </s-banner>
             )}
-            {planFull ? (
+            {planFull && (
               <s-banner tone="warning" heading={translateUi('products:planProducts.fullHeading')} data-plan-full="">
                 <s-stack gap="base">
                   <s-paragraph>{planUsedText(planFull.places, translateUi)}</s-paragraph>
@@ -155,30 +146,13 @@ export default function ProductPublishDialog({
                   </s-stack>
                 </s-stack>
               </s-banner>
-            ) : (
-              <>
-                {!production && (
-                  <s-paragraph>
-                    {translateUi(
-                      published
-                        ? 'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview'
-                        : 'editor:placementWorkflowPreview.publishQuestions.publishPreview',
-                    )}
-                  </s-paragraph>
-                )}
-              </>
             )}
           </>
         )}
-        {busy && !review.error && production && (
+        {busy && !review.error && (
           <s-banner tone="info">{translateUi('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
         )}
         {error && <s-banner tone={review.error === 'pending' ? 'info' : 'critical'}>{error}</s-banner>}
-        {!review.issues.length && !planFull && !production && (
-          <s-text color="subdued">
-            {translateUi('editor:placementWorkflowPreview.localPreviewOnlyShopifyIsnTUpdated')}
-          </s-text>
-        )}
       </s-stack>
     </Dialog>
   );

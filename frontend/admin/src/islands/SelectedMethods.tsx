@@ -69,13 +69,10 @@ export default function SelectedMethods({
   persist,
   livePrices,
   hasUnfinished,
-  translationsEnabled = false,
   currency,
   methodCurrencies = {},
-  production = false,
   readOnly = false,
 }: {
-  production?: boolean;
   readOnly?: boolean;
   initial: MethodConfiguration[];
   products: MethodProduct[];
@@ -83,7 +80,6 @@ export default function SelectedMethods({
   /** An earlier save may be stored although it failed here; the next one, or Discard, settles it. */
   hasUnfinished?(): boolean;
   livePrices?(methodId: string): Promise<LivePrices>;
-  translationsEnabled?: boolean;
   currency: string;
   methodCurrencies?: Record<string, string>;
 }) {
@@ -512,7 +508,7 @@ export default function SelectedMethods({
     <div class="method-workflow" ref={main} tabIndex={-1} aria-busy={pending}>
       {/* Dialogs stay outside this inert region: a modal must not have an inert ancestor. */}
       <div class="method-workflow-content" inert={pending || (readOnly && !!editor) || undefined}>
-        {production && editor && (
+        {editor && (
           <AdminSaveBar
             id={saveBarId}
             dirty={dirty}
@@ -609,40 +605,24 @@ export default function SelectedMethods({
                   })}
                 </s-banner>
               )}
-              {dirty && (
-                <section hidden data-preview-save-bar aria-label={t('methods:workflow.copy.unsavedChanges')}>
-                  <s-button onClick={() => void discardEditor()}>{t('admin-shell:shared.actions.discard')}</s-button>
-                  <s-button
-                    variant="primary"
-                    disabled={!editor.id && methods.length >= methodPreviewLimit}
-                    onClick={save}
-                  >
-                    {t('common:actions.save')}
-                  </s-button>
-                </section>
-              )}
               <div class="method-detail-layout">
                 <div class="method-main-column">
                   <s-section heading={t('methods:workflow.fields.details')}>
                     <s-stack gap="base">
-                      {translationsEnabled && (
-                        <s-select
-                          label={t('methods:workflow.fields.translationLanguage')}
-                          value={translationLocale || 'default'}
-                          onChange={(event) =>
-                            setTranslationLocale(
-                              event.currentTarget.value === 'default' ? '' : event.currentTarget.value,
-                            )
-                          }
-                        >
-                          <s-option value="default">{t('methods:workflow.fields.defaultText')}</s-option>
-                          {LANGUAGE_OPTIONS.map((language) => (
-                            <s-option key={language.value} value={language.value}>
-                              {language.label}
-                            </s-option>
-                          ))}
-                        </s-select>
-                      )}
+                      <s-select
+                        label={t('methods:workflow.fields.translationLanguage')}
+                        value={translationLocale || 'default'}
+                        onChange={(event) =>
+                          setTranslationLocale(event.currentTarget.value === 'default' ? '' : event.currentTarget.value)
+                        }
+                      >
+                        <s-option value="default">{t('methods:workflow.fields.defaultText')}</s-option>
+                        {LANGUAGE_OPTIONS.map((language) => (
+                          <s-option key={language.value} value={language.value}>
+                            {language.label}
+                          </s-option>
+                        ))}
+                      </s-select>
                       <s-text-field
                         data-invalid={!!errors.name}
                         label={t('methods:workflow.fields.name')}
@@ -672,16 +652,8 @@ export default function SelectedMethods({
                         }
                       />
                       <s-text-area
-                        label={t(
-                          production
-                            ? 'methods:workflow.fields.realExplanation'
-                            : 'methods:workflow.fields.explanation',
-                        )}
-                        details={t(
-                          production
-                            ? 'methods:workflow.fields.realExplanationHelp'
-                            : 'methods:workflow.fields.explanationHelp',
-                        )}
+                        label={t('methods:workflow.fields.realExplanation')}
+                        details={t('methods:workflow.fields.realExplanationHelp')}
                         name="method-description"
                         value={
                           translationLocale
@@ -709,7 +681,7 @@ export default function SelectedMethods({
                           )
                         }
                       />
-                      {translationsEnabled && translationLocale && (
+                      {translationLocale && (
                         <s-paragraph color="subdued">{t('methods:workflow.copy.translationFallback')}</s-paragraph>
                       )}
                       {duplicate && <s-banner tone="warning">{t('methods:workflow.copy.duplicateWarning')}</s-banner>}
@@ -717,13 +689,7 @@ export default function SelectedMethods({
                   </s-section>
                   <s-section heading={t('methods:workflow.fields.defaultPricing')}>
                     <s-stack gap="base">
-                      <s-paragraph color="subdued">
-                        {t(
-                          production
-                            ? 'methods:workflow.copy.realDefaultsDescription'
-                            : 'methods:workflow.copy.defaultsDescription',
-                        )}
-                      </s-paragraph>
+                      <s-paragraph color="subdued">{t('methods:workflow.copy.realDefaultsDescription')}</s-paragraph>
                       <s-choice-list
                         label={t('methods:workflow.fields.pricing')}
                         labelAccessibilityVisibility="exclusive"
@@ -739,13 +705,7 @@ export default function SelectedMethods({
                       >
                         <s-choice value="fixed">
                           {t('methods:workflow.pricing.fixed')}
-                          <s-text slot="details">
-                            {t(
-                              production
-                                ? 'methods:workflow.copy.realFixedPriceDescription'
-                                : 'methods:workflow.copy.fixedPriceDescription',
-                            )}
-                          </s-text>
+                          <s-text slot="details">{t('methods:workflow.copy.realFixedPriceDescription')}</s-text>
                         </s-choice>
                         <s-choice value="product">
                           {t('methods:workflow.pricing.productSpecific')}
@@ -1100,7 +1060,7 @@ export default function SelectedMethods({
               {removing.length === 1
                 ? t('methods:workflow.copy.removeOneFromAllProducts')
                 : t('methods:workflow.copy.removeManyFromAllProducts')}{' '}
-              {t(production ? 'methods:workflow.copy.realLeaveSavedData' : 'methods:workflow.copy.leaveSavedData')}
+              {t('methods:workflow.copy.realLeaveSavedData')}
             </s-paragraph>
             {dirty && <s-paragraph>{t('methods:workflow.copy.leaveCurrentChanges')}</s-paragraph>}
           </s-stack>

@@ -28,10 +28,6 @@ export const methodProductSchema = z.object({
     }),
   ),
 });
-export const methodPreviewSchema = z.object({
-  methods: z.array(methodConfigurationSchema).max(100),
-  products: z.array(methodProductSchema),
-});
 export type MethodConfiguration = z.infer<typeof methodConfigurationSchema>;
 export type MethodProduct = z.infer<typeof methodProductSchema>;
 type MethodValidationReason = 'invalid-name' | 'invalid-price';
