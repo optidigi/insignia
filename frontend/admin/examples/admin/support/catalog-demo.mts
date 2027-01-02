@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { type MerchantDraft, MerchantDraftSchema } from '@insignia/contracts';
+import { type MerchantDraft, MerchantDraftSchema, priceText } from '@insignia/contracts';
 
 const sha256CanonicalJson = (value: unknown): string =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-import { formatMinor, validateLeanConfig } from '@insignia/domain';
+import { validateLeanConfig } from '@insignia/domain';
 import { type GeometryV1, validateGeometryBridge } from '@insignia/ui-visualizer/geometry';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../../src/shared/admin-view.js';
 import type { LegacyDemoProduct } from './legacy-demo-catalog.mts';
@@ -81,7 +81,7 @@ function initialView(source: LegacyDemoProduct): ConfiguredView {
             rate: {
               kind: 'fixed',
               amount: {
-                shopDecimal: formatMinor(
+                shopDecimal: priceText(
                   BigInt(method.price) +
                     BigInt(placement.methodPrices[method.id] ?? placement.price) +
                     BigInt(step.price),

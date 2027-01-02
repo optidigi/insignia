@@ -38,11 +38,7 @@ function fixture(topic: string, kind: CustomerPrivacyProcessing['kind'] = 'ERASU
   });
   return {
     calls,
-    handlers: createDurableWorkerHandlers(core, {
-      async refresh() {
-        throw new Error('no provider IO');
-      },
-    }),
+    handlers: createDurableWorkerHandlers(core),
   };
 }
 
@@ -81,11 +77,6 @@ test('privacy unavailable remains a failed queue attempt; ambiguous active shop 
         },
       },
     }),
-    {
-      async refresh() {
-        throw new Error('Unexpected refresh');
-      },
-    },
   );
   await assert.rejects(f.handlers.processInbox('durable-inbox', context), /retained body unavailable/);
   const shop = fixture('shop/redact', 'SHOP_ERASURE_BLOCKED');

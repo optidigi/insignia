@@ -114,19 +114,19 @@ test('a signed products/delete marks the setup deleted in Shopify through the bu
         'completed',
       'queue completion',
     );
-    assert.equal(await db.configs.isShopifyDeleted(shopId, exact), true);
-    assert.equal(await db.configs.isShopifyDeleted(shopId, neighbour), false);
-    const stamp = async () =>
+    const stamp = async (productId: string) =>
       required(
         await required(pool).query(
           'SELECT shopify_deleted_at FROM product_configs WHERE shop_id=$1 AND external_product_id=$2',
-          [shopId, exact],
+          [shopId, productId],
         ),
-      ).rows[0]?.shopify_deleted_at as Date;
-    const first = await stamp();
+      ).rows[0]?.shopify_deleted_at as Date | null;
+    const first = await stamp(exact);
+    assert.ok(first instanceof Date);
+    assert.equal(await stamp(neighbour), null);
     assert.equal(await post(`{"id":${exact}}`, deliveryId), marked);
     assert.equal(await state(marked), 'processed');
-    assert.deepEqual(await stamp(), first);
+    assert.deepEqual(await stamp(exact), first);
     assert.equal(
       required(
         await required(pool).query(

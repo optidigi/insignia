@@ -65,12 +65,3 @@ export function roundHalfUp(numerator: bigint, denominator: bigint): bigint {
   const rounded = (2n * magnitude + denominator) / (2n * denominator);
   return numerator < 0n ? -rounded : rounded;
 }
-
-export function formatMinor(amount: bigint, exponent: number): string {
-  const scale = scaleFor(exponent);
-  if (typeof amount !== 'bigint' || amount < 0n || amount > U64_MAX) {
-    throw new Error('minor amount out of u64 range');
-  }
-  if (exponent === 0) return amount.toString();
-  return `${amount / scale}.${(amount % scale).toString().padStart(exponent, '0')}`;
-}

@@ -203,7 +203,6 @@ export async function reconcileIncomingSelectedSetup(
   return setup;
 }
 
-/** A stored legacy `unassigned` review is resolved, so it never makes a candidate stale. */
 export async function selectedMethodPublicationIsCurrent(
   core: DurableCore,
   transaction: DurableTransaction,
@@ -214,12 +213,7 @@ export async function selectedMethodPublicationIsCurrent(
   const configured = new Set(
     source.product.views.flatMap((view) => view.placements.flatMap((placement) => placement.methodIds)),
   );
-  const bindings = Object.entries(source.methodBindings)
-    .filter(([id]) => configured.has(id))
-    .map(([id, binding]): [string, MethodDraftBinding] => [
-      id,
-      binding.review?.reason === 'unassigned' ? { ...binding, review: null } : binding,
-    ]);
+  const bindings = Object.entries(source.methodBindings).filter(([id]) => configured.has(id));
   if (!bindings.length) return true;
   const candidate = { ...source, methodBindings: Object.fromEntries(bindings) };
   try {

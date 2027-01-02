@@ -10,11 +10,7 @@ const queue = createPgBossRuntime({
   connectionString: process.env.DATABASE_URL,
   credentialKeysReady: true,
 });
-const handlers = createDurableWorkerHandlers(core, {
-  async refresh() {
-    throw new Error('external requests denied');
-  },
-});
+const handlers = createDurableWorkerHandlers(core);
 const phase = process.argv[2];
 function report(message: object): void {
   if (!process.send) throw new Error('crash-child needs an IPC channel');

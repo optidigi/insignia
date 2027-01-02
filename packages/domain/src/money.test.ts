@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatMinor, parseMinor, parsePositiveDecimalRational, parseShopifyMinor, roundHalfUp } from './money.js';
+import { parseMinor, parsePositiveDecimalRational, parseShopifyMinor, roundHalfUp } from './money.js';
 import { convertMinor } from './pricing/evaluate.js';
 
 describe('exact nonnegative money', () => {
   it('keeps exact cent and zero-exponent values', () => {
     expect(parseMinor('91.00', 2)).toBe(9100n);
-    expect(formatMinor(9100n, 2)).toBe('91.00');
     expect(parseMinor('8', 0)).toBe(8n);
   });
 
@@ -72,8 +71,8 @@ describe('conversion', () => {
     // Rate and fee are multiplied before the one rounding: 0.4951 rounded first would give 0.50 × 1.02 = 0.51.
     ['1.00', 2, '0.4951', '1.0099', 2, '0.50'],
   ])('%s (%i decimals) × %s × %s in %i decimals is %s', (amount, from, rateDecimal, feeDecimal, to, converted) => {
-    expect(formatMinor(convertMinor(parseMinor(amount, from), { rateDecimal, feeDecimal }, from, to), to)).toBe(
-      converted,
+    expect(convertMinor(parseMinor(amount, from), { rateDecimal, feeDecimal }, from, to)).toBe(
+      parseMinor(converted, to),
     );
   });
 });

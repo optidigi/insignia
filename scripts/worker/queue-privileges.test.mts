@@ -155,9 +155,6 @@ test('separate owner installation and restricted queue roles preserve messages a
         }
         return undefined;
       },
-      async refreshCredential() {
-        throw new Error('no provider transport');
-      },
     });
     for (let i = 0; i < 150; i++) {
       if ((await boss.findJobs(WEBHOOK_QUEUE, { id }))[0]?.state === 'completed') break;
@@ -220,13 +217,7 @@ test('separate owner installation and restricted queue roles preserve messages a
         credentialKeysReady: true,
       });
       await worker.start();
-      await worker.work(
-        createDurableWorkerHandlers(consumerCore, {
-          async refresh() {
-            throw new Error('no external requests');
-          },
-        }),
-      );
+      await worker.work(createDurableWorkerHandlers(consumerCore));
       // The restricted consumer settles transport; generic HMAC routing does
       // not authorize uninstall processing or current-installation deactivation.
       for (let i = 0; i < 100; i++) {

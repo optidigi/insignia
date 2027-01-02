@@ -20,9 +20,6 @@ test('process starts queues and workers before readiness; stop makes readiness u
     removeExpiredWebhookJob: async () => {
       throw new Error('Unexpected expiry');
     },
-    enqueueRefresh: async () => {
-      throw new Error('Unexpected refresh');
-    },
     schemaVersion: async () => {
       throw new Error('Unexpected schema read');
     },
@@ -56,9 +53,6 @@ test('process starts queues and workers before readiness; stop makes readiness u
       async processInbox() {
         return undefined;
       },
-      async refreshCredential() {
-        return undefined;
-      },
     },
     port: 0,
   });
@@ -79,9 +73,6 @@ test('startup failure closes a started queue without reporting readiness', async
     },
     removeExpiredWebhookJob: async () => {
       throw new Error('Unexpected expiry');
-    },
-    enqueueRefresh: async () => {
-      throw new Error('Unexpected refresh');
     },
     schemaVersion: async () => {
       throw new Error('Unexpected schema read');
@@ -115,9 +106,6 @@ test('startup failure closes a started queue without reporting readiness', async
         async processInbox() {
           return undefined;
         },
-        async refreshCredential() {
-          return undefined;
-        },
       },
       port: 0,
     }),
@@ -145,9 +133,6 @@ test('a queue that faulted during start fails the start and stops the queue (#91
       queue,
       handlers: {
         async processInbox() {
-          return undefined;
-        },
-        async refreshCredential() {
           return undefined;
         },
       },
@@ -183,9 +168,6 @@ test('a failed start exits non-zero within its bound even when shutdown hangs (#
 
 const idleHandlers = {
   async processInbox() {
-    return undefined;
-  },
-  async refreshCredential() {
     return undefined;
   },
 };

@@ -197,6 +197,5 @@ export async function provisionOwnedFunctions(input: {
     newestCreatedAt: classification === 'FUNCTIONS_VERIFIED' ? newestCreatedAt : null,
     receiptDurable,
     retryAuthorized: false as const,
-    publicationReady: false as const,
   });
 }

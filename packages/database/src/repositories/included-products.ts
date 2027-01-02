@@ -46,16 +46,13 @@ async function takenOff(db: DatabaseExecutor, shopId: string, productIds: readon
 async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, places: number): Promise<State> {
   assertPlaces(places);
   const stored = (
-    await sql<{ entry: { products: string[]; chosen: boolean; at: string } | null; free: string | null }>`
-      SELECT CASE WHEN included_products_generation=${scope.installationGeneration}::bigint
-          THEN included_products->${String(places)}::text END AS entry,
-        CASE WHEN free_product_generation=${scope.installationGeneration}::bigint THEN free_product_id END AS free
-      FROM merchant_preferences WHERE shop_id=${scope.shopId}`.execute(db)
+    await sql<{ entry: { products: string[]; chosen: boolean; at: string } | null }>`
+      SELECT included_products->${String(places)}::text AS entry FROM merchant_preferences
+      WHERE shop_id=${scope.shopId} AND included_products_generation=${scope.installationGeneration}::bigint`.execute(
+      db,
+    )
   ).rows[0];
-  // An older image writes only `free_product_id`; one that differs was chosen or published there, after ours.
-  const older = places === 1 && stored?.free && stored.entry?.products[0] !== stored.free ? stored.free : null;
-  const version = older ? `free:${older}` : (stored?.entry?.at ?? 'none');
-  const entry = older ? { products: [older], chosen: true, at: null } : (stored?.entry ?? null);
+  const entry = stored?.entry ?? null;
   const products = entry?.products ?? [];
   const deleted = new Set(
     products.length
@@ -69,7 +66,12 @@ async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, pla
   const present = products.filter((id) => !deleted.has(id));
   const off = new Set(await takenOff(db, scope.shopId, present));
   const productIds = present.filter((id) => !off.has(id));
-  const state = { productIds, freedIds: [...deleted, ...off], chosen: entry?.chosen ?? false, version };
+  const state = {
+    productIds,
+    freedIds: [...deleted, ...off],
+    chosen: entry?.chosen ?? false,
+    version: entry?.at ?? 'none',
+  };
   const outside = (since: string | null) => publishedOutside(db, scope.shopId, products, since);
   let settle: State['settle'] = null;
   if (!state.chosen) {
@@ -78,17 +80,6 @@ async function readState(db: DatabaseExecutor, scope: IncludedProductsScope, pla
   }
   return { ...state, settle };
 }
-
-/** One of an older image has no time of its own (see `readState`). */
-const choices = (generation: ReturnType<typeof sql>) => sql`(
-    SELECT e.key AS places, e.value->'products' AS products, (e.value->>'chosen')::boolean AS chosen,
-      (e.value->>'at')::timestamptz AS at
-    FROM jsonb_each(CASE WHEN p.included_products_generation=${generation} THEN p.included_products ELSE '{}'::jsonb END) e
-    WHERE e.key<>'1' OR p.free_product_generation IS DISTINCT FROM ${generation}
-      OR e.value#>>'{products,0}'=p.free_product_id
-    UNION ALL SELECT '1', jsonb_build_array(p.free_product_id), true, p.updated_at
-    WHERE p.free_product_generation=${generation} AND p.free_product_id IS DISTINCT FROM
-      (CASE WHEN p.included_products_generation=${generation} THEN p.included_products#>>'{1,products,0}' END)) c`;
 
 async function store(
   tx: DatabaseExecutor,
@@ -108,14 +99,12 @@ async function store(
   const generation = sql`${scope.installationGeneration}::bigint`;
   const entry = sql`jsonb_build_object(${String(places)}::text, jsonb_build_object(
     'products', ${JSON.stringify(productIds)}::jsonb, 'chosen', ${chosen}::boolean, 'at', clock_timestamp()))`;
-  // Images before this one read the one product of one place here.
-  const older = places === 1 ? sql`, free_product_id=${productIds[0]}, free_product_generation=${generation}` : sql``;
   await sql`INSERT INTO merchant_preferences(shop_id) VALUES(${scope.shopId}) ON CONFLICT(shop_id) DO NOTHING`.execute(
     tx,
   );
   await sql`UPDATE merchant_preferences SET
       included_products=(CASE WHEN included_products_generation=${generation} THEN included_products ELSE '{}'::jsonb END)||${entry},
-      included_products_generation=${generation}, updated_at=clock_timestamp()${older}
+      included_products_generation=${generation}, updated_at=clock_timestamp()
     WHERE shop_id=${scope.shopId}`.execute(tx);
   return { productIds: [...productIds], freedIds: [], chosen };
 }
@@ -158,9 +147,9 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
     /** null: no limit. When every product fits, the owner's choices made before `before` are over, so the next
      * smaller plan asks again; the products stay as an automatic choice. */
     async endChoices(scope: IncludedProductsScope, places: number | null, before: string): Promise<void> {
-      const generation = sql`${scope.installationGeneration}::bigint`;
-      const over = sql`p.shop_id=${scope.shopId} AND EXISTS (SELECT 1 FROM ${choices(generation)}
-        WHERE c.chosen AND c.at<${before}::timestamptz)`;
+      const ends = sql`(e.value->>'chosen')::boolean AND (e.value->>'at')::timestamptz<${before}::timestamptz`;
+      const over = sql`p.shop_id=${scope.shopId} AND p.included_products_generation=${scope.installationGeneration}::bigint
+        AND EXISTS (SELECT 1 FROM jsonb_each(p.included_products) e WHERE ${ends})`;
       if (!(await sql`SELECT 1 FROM merchant_preferences p WHERE ${over}`.execute(db)).rows.length) return;
       await withTransaction(db, async (tx) => {
         if (!(await createTenantRepository(tx).lockActiveAuthorizationScope(scope))) return;
@@ -169,9 +158,8 @@ export function createIncludedProductsRepository(db: Kysely<Database>) {
           const { productIds } = await readState(tx, scope, places);
           if (await inEffectOutside(tx, scope.shopId, productIds)) return;
         }
-        await sql`UPDATE merchant_preferences p SET included_products_generation=${generation},
-            included_products=(SELECT jsonb_object_agg(c.places, jsonb_build_object('products', c.products,
-              'chosen', c.chosen AND c.at>=${before}::timestamptz, 'at', c.at)) FROM ${choices(generation)})
+        await sql`UPDATE merchant_preferences p SET included_products=(SELECT jsonb_object_agg(e.key,
+            CASE WHEN ${ends} THEN e.value||'{"chosen":false}' ELSE e.value END) FROM jsonb_each(p.included_products) e)
           WHERE ${over}`.execute(tx);
       });
     },

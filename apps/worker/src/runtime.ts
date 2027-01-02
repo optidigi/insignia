@@ -1,6 +1,5 @@
 export { inspectArtworkPrivately } from './artwork/inspection-client.js';
 
-import { randomUUID } from 'node:crypto';
 import type { DurableCore, WebhookQueueHandoffOutcome, WebhookQueueHandoffState } from '@insignia/database';
 import { createObservability, type Observability } from '@insignia/observability';
 import { type JobWithMetadata, PgBoss } from 'pg-boss';
@@ -9,12 +8,11 @@ import { describeWorkerFailure, PurchaseReceiptFailure } from './failure-detail.
 import {
   assertQueueContract,
   QUEUE_SCHEMA_VERSION,
-  REFRESH_QUEUE,
   WEBHOOK_JOB_RETRY_DELAY_SECONDS,
   WEBHOOK_QUEUE,
 } from './queue-contract.js';
 
-export { REFRESH_QUEUE, WEBHOOK_QUEUE } from './queue-contract.js';
+export { WEBHOOK_QUEUE } from './queue-contract.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Queue payloads are untrusted; the runtime validates them. */
@@ -43,12 +41,6 @@ export interface WorkerHandlers {
    * Business effects and completion must commit together. `deferred` leaves the inbox unresolved.
    */
   processInbox(inboxId: string, context: JobContext): Promise<undefined | 'deferred' | 'expired' | 'exhausted'>;
-  /** Must durably mark terminal reauthorization before returning reauth_required. */
-  refreshCredential(
-    shopId: string,
-    installationGeneration: number,
-    context: JobContext,
-  ): Promise<'success' | 'reauth_required' | 'contention' | undefined>;
 }
 
 export interface PgBossRuntimeOptions {
@@ -67,7 +59,6 @@ export interface PgBossRuntime {
   start(): Promise<void>;
   ensureWebhookEnqueued(inboxId: string): Promise<{ inboxId: string; status: 'enqueued' | 'already_enqueued' }>;
   removeExpiredWebhookJob(inboxId: string): Promise<boolean>;
-  enqueueRefresh(shopId: string, installationGeneration: number): Promise<string>;
   work(handlers: WorkerHandlers): Promise<void>;
   /** Stops consumer intake and drains active jobs while leaving queue operations available. */
   stopWork(): Promise<void>;
@@ -84,14 +75,8 @@ function assertUuid(value: string, label: string): void {
   if (typeof value !== 'string' || !UUID.test(value)) throw new Error(`Invalid ${label}`);
 }
 
-function assertJobPayload(data: unknown, allowed: readonly string[]): asserts data is Record<string, unknown> {
-  if (
-    data === null ||
-    typeof data !== 'object' ||
-    Array.isArray(data) ||
-    Object.keys(data).length !== allowed.length ||
-    Object.keys(data).some((key) => !allowed.includes(key))
-  )
+function assertJobPayload(data: unknown): asserts data is { inboxId: unknown } {
+  if (data === null || typeof data !== 'object' || Object.keys(data).join() !== 'inboxId')
     throw new Error('Invalid queue job identity');
 }
 
@@ -126,7 +111,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   let started = false;
   let workersStarted = false;
   let stopped = false;
-  const workerIds = new Map<string, string>();
+  let workerId: string | undefined;
   const activeHandlers = new Set<Promise<void>>();
   let workShutdown: Promise<void> | undefined;
   let faulted = false;
@@ -149,7 +134,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
 
   async function checkContract() {
     if ((await boss.schemaVersion()) !== QUEUE_SCHEMA_VERSION) throw new Error('pg-boss schema version differs');
-    for (const name of [WEBHOOK_QUEUE, REFRESH_QUEUE]) assertQueueContract(name, await boss.getQueue(name));
+    assertQueueContract(WEBHOOK_QUEUE, await boss.getQueue(WEBHOOK_QUEUE));
     if (nativeBoss) {
       // Also detects grants revoked after startup.
       const worker = options.credentialKeysReady === true;
@@ -217,7 +202,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       if (existing.length === 0) return 'missing';
       if (existing.length !== 1 || existing[0]?.id !== inboxId) throw new Error('Queue handoff not confirmed');
       const job = existing[0];
-      assertJobPayload(job.data, ['inboxId']);
+      assertJobPayload(job.data);
       if (job.name !== WEBHOOK_QUEUE || job.data.inboxId !== inboxId) throw new Error('Queue job identity mismatch');
       if (job.state === 'failed' || job.state === 'cancelled') {
         jobFailed = true;
@@ -248,24 +233,13 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     if (existing.length > 1) throw new Error('Queue cleanup identity is ambiguous');
     const job = existing[0];
     if (job) {
-      assertJobPayload(job.data, ['inboxId']);
+      assertJobPayload(job.data);
       if (job.id !== inboxId || job.name !== WEBHOOK_QUEUE || job.data.inboxId !== inboxId)
         throw new Error('Queue cleanup identity mismatch');
       // CommandResponse is not a deletion proof; verify absence.
       await boss.deleteJob(WEBHOOK_QUEUE, inboxId);
     }
     return (await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId })).length === 0;
-  }
-
-  async function enqueueRefresh(shopId: string, installationGeneration: number): Promise<string> {
-    requireStarted();
-    assertUuid(shopId, 'shop ID');
-    if (!Number.isSafeInteger(installationGeneration) || installationGeneration < 1)
-      throw new Error('Invalid installation generation');
-    const jobId = randomUUID();
-    const sent = await boss.send(REFRESH_QUEUE, { shopId, installationGeneration }, { id: jobId });
-    if (sent !== jobId) throw new Error('Credential refresh queue handoff not confirmed');
-    return jobId;
   }
 
   function trackHandler(handler: (jobs: QueueAttempt[]) => Promise<void>) {
@@ -285,7 +259,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     if (workShutdown) throw new Error('Queue workers are stopping');
     if (options.credentialKeysReady !== true) throw new Error('Credential wrapping keys not configured');
     if (workersStarted) throw new Error('Workers already registered');
-    const webhookWorkerId = await boss.work(
+    workerId = await boss.work(
       WEBHOOK_QUEUE,
       { batchSize: 1, includeMetadata: true },
       trackHandler(async (jobs) => {
@@ -293,7 +267,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
         if (!job || jobs.length !== 1) throw new Error('Unexpected webhook job batch');
         try {
           assertUuid(job.id, 'webhook job ID');
-          assertJobPayload(job.data, ['inboxId']);
+          assertJobPayload(job.data);
           if (job.data.inboxId !== job.id) throw new Error('Queue job identity mismatch');
           if (job.signal.aborted) throw new Error('Queue job attempt expired');
           const outcome = await handlers.processInbox(job.id, {
@@ -353,64 +327,14 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
         }
       }),
     );
-    workerIds.set(WEBHOOK_QUEUE, webhookWorkerId);
-    try {
-      const refreshWorkerId = await boss.work(
-        REFRESH_QUEUE,
-        { batchSize: 1, includeMetadata: true },
-        trackHandler(async (jobs) => {
-          const job = jobs[0];
-          if (!job || jobs.length !== 1) throw new Error('Unexpected refresh job batch');
-          try {
-            assertJobPayload(job.data, ['shopId', 'installationGeneration']);
-            const shopId = job.data.shopId;
-            if (typeof shopId !== 'string') throw new Error('Invalid shop ID');
-            assertUuid(shopId, 'shop ID');
-            const generation = job.data.installationGeneration;
-            if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1)
-              throw new Error('Invalid installation generation');
-            if (job.signal.aborted) throw new Error('Queue job attempt expired');
-            const outcome = await handlers.refreshCredential(shopId, generation, {
-              jobId: job.id,
-              attempt: job.retryCount,
-              signal: job.signal,
-            });
-            if (outcome === 'contention') {
-              observability.metrics.refreshContention();
-              throw new Error('Refresh claim contention; retry required');
-            }
-            observability.metrics.refresh(outcome === 'reauth_required' ? 'reauth_required' : 'success');
-            observability.logger.info('refresh_process_ok', {
-              shopId,
-              attempt: job.retryCount,
-            });
-          } catch (error) {
-            observability.metrics.refresh('transient');
-            observability.metrics.queue(job.retryCount >= job.retryLimit ? 'failure' : 'retry');
-            const failedShop = (job.data as { shopId?: unknown } | null)?.shopId;
-            observability.logger.error('refresh_process_failed', {
-              ...(typeof failedShop === 'string' ? { shopId: failedShop } : {}),
-              attempt: job.retryCount,
-              errorClass: 'RefreshError',
-            });
-            throw error;
-          }
-        }),
-      );
-      workerIds.set(REFRESH_QUEUE, refreshWorkerId);
-      workersStarted = true;
-    } catch (error) {
-      await boss.offWork(WEBHOOK_QUEUE, { id: webhookWorkerId, wait: true });
-      workerIds.delete(WEBHOOK_QUEUE);
-      throw error;
-    }
+    workersStarted = true;
   }
 
   function stopWork(): Promise<void> {
-    // Stop both consumers before waiting. pg-boss 12.42.1 can complete an aborted job if its
-    // forced failure write fails. The process deadline leaves a hung attempt for queue expiry.
+    // pg-boss 12.42.1 can complete an aborted job if its forced failure write fails. The process
+    // deadline leaves a hung attempt for queue expiry.
     workShutdown ??= (async () => {
-      await Promise.all([...workerIds].map(([name, id]) => boss.offWork(name, { id, wait: true })));
+      if (workerId) await boss.offWork(WEBHOOK_QUEUE, { id: workerId, wait: true });
       // pg-boss may release an expired worker while its callback still uses the application pool.
       await Promise.allSettled(activeHandlers);
     })();
@@ -440,7 +364,6 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     start,
     ensureWebhookEnqueued,
     removeExpiredWebhookJob,
-    enqueueRefresh,
     work,
     stopWork,
     stop,

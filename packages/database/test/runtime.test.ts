@@ -203,10 +203,10 @@ describe('M3-002 PostgreSQL 18 runtime invariants', () => {
       await core.transactions.run((tx) =>
         core.tenants.createShop(tx, { shopId, shopDomain: domain, shopifyShopId: signedShopId(domain) }),
       );
-      expect(await core.webhooks.pendingUninstallIds(100)).toContain(received.id);
+      expect(await core.webhooks.selectUninstallRecoveryIds(100)).toContain(received.id);
       expect((await core.webhooks.getById(received.id))?.resolution).toBe('unqualified');
       expect(await core.webhooks.processUninstall(received.id)).toBe('unqualified');
-      expect(await core.webhooks.pendingUninstallIds(100)).toContain(received.id);
+      expect(await core.webhooks.selectUninstallRecoveryIds(100)).toContain(received.id);
       expect(
         (
           await database
@@ -432,7 +432,7 @@ describe('M3-002 PostgreSQL 18 runtime invariants', () => {
       expect((await core.webhooks.getById(received.id))?.resolution).toBe('unverified');
       expect(await core.webhooks.processUninstall(received.id)).toBe('unverified');
       expect((await core.webhooks.getById(received.id))?.state).toBe('failed');
-      expect(await core.webhooks.pendingUninstallIds(100)).not.toContain(received.id);
+      expect(await core.webhooks.selectUninstallRecoveryIds(100)).not.toContain(received.id);
       const domainMismatch = delivery(domain, randomUUID(), 'app/uninstalled');
       domainMismatch.rawBody = Buffer.from(
         JSON.stringify({ id: Number(signedShopId(domain)), myshopify_domain: otherDomain }),
@@ -564,7 +564,7 @@ describe('M3-002 PostgreSQL 18 runtime invariants', () => {
           }),
         ),
       ).rejects.toThrow('inactive installation generation');
-      expect(await core.webhooks.pendingUninstallIds(100)).toContain(first.id);
+      expect(await core.webhooks.selectUninstallRecoveryIds(100)).toContain(first.id);
       expect(
         (
           await core.credentials.acquire({

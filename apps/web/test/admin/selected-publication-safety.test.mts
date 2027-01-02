@@ -397,7 +397,7 @@ test('completed publication replay ignores a newer editable Method review and pr
     explanation: { source: 'catalog', value: '' },
     translations: {},
     prices: { default: { source: 'catalog', value: '9.00' } },
-    review: { reason: 'unassigned', catalogVersion: '9', decision: 'pending' },
+    review: { reason: 'deleted', catalogVersion: '9', decision: 'pending' },
   };
   f.row.draftValue = newer;
   f.row.draftVersion = '3';
