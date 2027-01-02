@@ -61,7 +61,13 @@ export interface VisualizerOptions {
 }
 
 function safeRasterUrl(url: string): boolean {
-  return /^https:\/\//.test(url) || /^blob:/.test(url) || /^data:image\/(?:png|jpeg|webp);base64,/.test(url);
+  return (
+    /^https:\/\//.test(url) ||
+    // A file of this site itself. `//` and `/\` lead to another one.
+    /^\/(?![/\\\s])/.test(url) ||
+    /^blob:/.test(url) ||
+    /^data:image\/(?:png|jpeg|webp);base64,/.test(url)
+  );
 }
 
 function mapRect(rect: PixelRect, from: PixelRect, to: PixelRect): PixelRect {

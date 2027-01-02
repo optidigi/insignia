@@ -37,6 +37,22 @@ const serveLive = (f: Fixture, value: MerchantDraft, fresh: Partial<ConfigView['
 const clickPublish = (f: Fixture) =>
   publishButton(f).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
 
+test('Preview draws the sample artwork on the garment', { timeout: 20000 }, async (t) => {
+  const f = await fixture(t);
+  await f.open();
+  const loaded = f.page.waitForResponse('**/illustrations/editor-sample.png');
+  await f.page.getByRole('button', { name: 'Preview', exact: true }).click();
+  assert.equal((await loaded).status(), 200);
+  // The orange of the artwork's star, on the canvas above the product photo.
+  await f.page.waitForFunction(() => {
+    const canvas = document.querySelectorAll<HTMLCanvasElement>('.placement-workspace canvas')[1];
+    const pixels = canvas?.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
+    for (let at = 0; at < pixels.length; at += 4)
+      if (pixels[at] === 237 && pixels[at + 1] === 130 && pixels[at + 2] === 73) return true;
+    return false;
+  });
+});
+
 test('a publish with nothing to answer asks nothing', {
   timeout: 20000,
 }, async (t) => {
